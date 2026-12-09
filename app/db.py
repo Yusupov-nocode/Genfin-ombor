@@ -42,7 +42,7 @@ DEFAULTS = {
     "rate_mode": "auto",
     "rate_manual": "12950",
     "uzs_round": "1",
-    "debt_currency": "UZS",
+    "debt_currency": "USD",
     "firm_name": "",
     "firm_phone": "",
     "print_format": "A4",

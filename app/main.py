@@ -185,7 +185,7 @@ async def goods_api(force: int = 0, u=Depends(current_user)):
 async def balance(cp_id: int, u=Depends(current_user)):
     """Musbat = kontragent bizdan qarz, manfiy = biz undan qarz (USD)."""
     rate = await get_rate()
-    cur = db.get_settings().get("debt_currency", "UZS")
+    cur = db.get_settings().get("debt_currency", "USD")
     d = await gf().debts()
     val = 0.0
     for r in d.get("receivables", []):
