@@ -21,7 +21,7 @@ _inv_src = [
     ("Бойлер косвенного нагрева, 200 л", 470, 640, 3), ("Циркуляционный насос 25/60", 55, 78, 6),
 ]
 INVENTORY = [
-    {"id": 100 + i, "item_type": "product", "name": n, "sku": f"D-{i}", "quantity": f"{q:.3f}", "unit": 1,
+    {"id": 100 + i, "item_type": "product", "name": n, "sku": f"D-{i}", "quantity": f"{q:.2f}", "unit": 1,
      "unit_name": "шт", "unit_price": f"{c:.2f}", "sale_price": f"{p:.2f}", "currency": "USD"}
     for i, (n, c, p, q) in enumerate(_inv_src)
 ]
@@ -38,7 +38,7 @@ def _seed():
         its = []
         for inv_id, q in items:
             inv = next(x for x in INVENTORY if x["id"] == inv_id)
-            its.append({"inventory": inv_id, "name": inv["name"], "quantity": f"{q:.3f}", "price": inv["sale_price"]})
+            its.append({"inventory": inv_id, "name": inv["name"], "quantity": f"{q:.2f}", "price": inv["sale_price"]})
         amount = sum(float(i["quantity"]) * float(i["price"]) for i in its)
         cpo = next(c for c in COUNTERPARTIES if c["id"] == cp)
         OBLIGATIONS.append({

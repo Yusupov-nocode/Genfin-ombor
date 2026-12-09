@@ -248,13 +248,19 @@ async def create_nakl(request: Request, u=Depends(current_user)):
         "date": b.get("date") or date.today().isoformat(),
         "transfer": "we_gave" if kind == "sale" else "they_gave",
         "counterparty": b["client_id"], "currency": "USD", "description": " | ".join(parts),
-        "items": [{"inventory": l.get("inventory_id"), "name": l["name"], "quantity": f"{fnum(l['qty']):.3f}",
+        "items": [{"inventory": l.get("inventory_id"), "name": l["name"], "quantity": f"{fnum(l['qty']):.2f}",
                    "price": f"{fnum(l['price']):.2f}"} for l in lines],
     }
     did = await direction_id()
     if did:
         payload["direction"] = did
-    ob = await gf().create_obligation(payload)
+    try:
+        ob = await gf().create_obligation(payload)
+    except Exception:
+        # genfin rad etsa, raqam behuda ketmasin
+        if db.get_settings().get("nakl_counter") == str(int(no) + 1):
+            db.set_settings({"nakl_counter": no})
+        raise
     total = sum(fnum(l["qty"]) * fnum(l["price"]) for l in lines)
     nid = db.ex("""INSERT INTO nakls(no,date,kind,client_id,client_name,obligation_id,total,currency,project,manager,picker,engineer,calc_id,comment,created_by)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
