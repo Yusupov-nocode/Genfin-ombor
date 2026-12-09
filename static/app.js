@@ -1,0 +1,572 @@
+'use strict';
+/* ============ yordamchilar ============ */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+const fmt = (n, d = 2) => Number(n || 0).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/ | /g, ' ');
+const fq = (n) => fmt(n, Number.isInteger(+n) ? 0 : 2);
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const signed = (v, d = 2) => (v > 0.005 ? '+' : v < -0.005 ? '-' : '') + fmt(Math.abs(v), d);
+const sgnCls = (v) => (v > 0.005 ? 'ok' : v < -0.005 ? 'bad' : '');
+const opts = (arr, sel, empty) => (empty != null ? `<option value="">${esc(empty)}</option>` : '') +
+  arr.map((x) => `<option${x === sel ? ' selected' : ''}>${esc(x)}</option>`).join('');
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  if (r.status === 401) { location.href = '/login'; throw new Error('401'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    let msg = data.detail || ('Ошибка ' + r.status);
+    if (data.genfin) msg += ': ' + (typeof data.genfin === 'string' ? data.genfin : JSON.stringify(data.genfin)).slice(0, 300);
+    throw new Error(msg);
+  }
+  return data;
+}
+let toastT;
+function toast(msg, err) {
+  let t = document.querySelector('.toast');
+  if (!t) { t = document.createElement('div'); document.body.appendChild(t); }
+  t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg;
+  clearTimeout(toastT); toastT = setTimeout(() => t.remove(), err ? 8000 : 4000);
+}
+function modal(html) { $('modal').innerHTML = html ? `<div class="modal"><div class="box">${html}</div></div>` : ''; }
+
+/* ============ holat ============ */
+const S = {
+  me: null, settings: {}, rate: 12950, demo: false, staff: [], projects: [],
+  clients: [], goods: [], client: null, q: '', gq: '', openGrp: null,
+  drafts: {}, bal: {}, view: 'nakl', buy: {}, lastNakl: null,
+  kpi: { month: today().slice(0, 7), engineer: '', list: [], form: null, kcq: null, kq: '' },
+  hist: { rows: null, q: '', period: 'all', for: null },
+  rep: { mode: 'day', day: today(), month: today().slice(0, 7), manager: '', rows: null },
+  set: null,
+};
+const staffOf = (k) => S.staff.filter((x) => x.kind === k).map((x) => x.name);
+const goodsById = () => Object.fromEntries(S.goods.map((g) => [g.id, g]));
+const clientName = (id) => (S.clients.find((c) => c.id === id) || {}).name || '';
+const draftKey = () => 'ombor_drafts_' + (S.me ? S.me.id : 0);
+function draft(id = S.client) {
+  if (!id) return null;
+  if (!S.drafts[id]) S.drafts[id] = { kind: 'sale', lines: [], project: '', manager: S.me && S.me.role === 'manager' && staffOf('manager').includes(S.me.name) ? S.me.name : '', picker: '', engineer: '', calc_id: null, comment: '' };
+  return S.drafts[id];
+}
+function saveDrafts() {
+  const keep = {};
+  for (const [k, d] of Object.entries(S.drafts)) if (d.lines.length) keep[k] = d;
+  localStorage.setItem(draftKey(), JSON.stringify(keep));
+}
+const lineTotal = (d) => d.lines.reduce((a, l) => a + num(l.qty) * num(l.price), 0);
+
+/* ============ yuklash ============ */
+async function boot() {
+  const b = await api('GET', '/api/bootstrap');
+  Object.assign(S, { me: b.me, settings: b.settings, rate: b.rate, demo: b.demo, staff: b.staff, projects: b.projects });
+  try { S.drafts = JSON.parse(localStorage.getItem(draftKey()) || '{}'); } catch { S.drafts = {}; }
+  $('me').textContent = S.me.name;
+  renderTop();
+  renderAll();
+  await loadData(false);
+}
+async function loadData(force) {
+  $('conn').innerHTML = '<span class="warn">загрузка из genfin…</span>';
+  try {
+    const [c, g] = await Promise.all([api('GET', '/api/counterparties' + (force ? '?force=1' : '')), api('GET', '/api/goods' + (force ? '?force=1' : ''))]);
+    S.clients = c; S.goods = g;
+    if (!S.client && c.length) S.client = (Object.keys(S.drafts).map(Number).find((id) => c.some((x) => x.id === id))) || c[0].id;
+    renderTop(); renderAll(); loadBalance();
+  } catch (e) { $('conn').innerHTML = '<span class="bad">genfin: ошибка</span>'; toast(e.message, true); }
+}
+async function loadBalance(force) {
+  const id = S.client;
+  if (!id || (S.bal[id] != null && !force)) return;
+  try { S.bal[id] = (await api('GET', '/api/balance/' + id)).usd; if (id === S.client) { renderBalance(); } } catch (e) { toast(e.message, true); }
+}
+function renderTop() {
+  $('conn').innerHTML = S.demo ? '<span class="demo">ДЕМО-режим: API-ключ genfin не задан</span>'
+    : `genfin: <span class="ok">подключено</span>${S.settings.direction_name ? ', ' + esc(S.settings.direction_name) : ''}`;
+  $('rate').textContent = '1 $ = ' + fmt(S.rate, 0) + ' so‘m';
+}
+
+/* ============ chap panel ============ */
+function renderClients() {
+  const q = S.q.trim().toLowerCase();
+  const list = S.clients.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.phone || '').includes(q));
+  $('clients').innerHTML = list.map((c) => `<button type="button" class="rowbtn cli${c.id === S.client ? ' sel' : ''}" data-act="client" data-id="${c.id}" title="${esc(c.phone)}">${esc(c.name)}${S.drafts[c.id] && S.drafts[c.id].lines.length ? ' •' : ''}</button>`).join('')
+    || '<div class="empty">Нет контрагентов</div>';
+}
+function renderTree() {
+  const q = S.gq.trim().toLowerCase();
+  const groups = {};
+  for (const g of S.goods) {
+    if (q && !g.name.toLowerCase().includes(q) && !g.group.toLowerCase().includes(q) && !g.sku.toLowerCase().includes(q)) continue;
+    (groups[g.group] = groups[g.group] || []).push(g);
+  }
+  const minS = num(S.settings.min_stock);
+  $('tree').innerHTML = Object.entries(groups).map(([grp, items]) => {
+    const open = q || S.openGrp === grp;
+    return `<button type="button" class="rowbtn cat${S.openGrp === grp && !q ? ' sel' : ''}" data-act="grp" data-g="${esc(grp)}">${open ? '⊟' : '⊞'} ${esc(grp)} <span style="opacity:.6">(${items.length})</span></button>` +
+      (open ? items.map((g) => `<button type="button" class="rowbtn item" data-act="add" data-id="${g.id}" aria-label="Добавить: ${esc(g.name)}"><span>• ${esc(g.name)}</span><span class="st${g.qty <= 0 ? ' z' : g.qty < minS ? ' warn' : ''}">${fq(g.qty)} ${esc(g.unit)} · ${fmt(g.price)} $</span></button>`).join('') : '');
+  }).join('') || '<div class="empty">Товары не найдены</div>';
+}
+function shortRows() {
+  const d = draft(); if (!d || d.kind !== 'sale') return [];
+  const G = goodsById();
+  return d.lines.map((l) => { const g = G[l.inventory_id] || { qty: 0, cost: 0 }; return { l, g, need: num(l.qty) - Math.max(0, g.qty) }; }).filter((x) => x.need > 0);
+}
+function renderShort() {
+  const rows = shortRows();
+  const sup = staffOf('supplier');
+  $('short').innerHTML = `<table class="g"><thead><tr><th style="width:34%">Наименование</th><th class="r" style="width:9%">Есть</th><th class="r" style="width:10%">Не хватает</th><th style="width:22%">У кого берём</th><th class="r" style="width:12%">Цена, $</th><th class="r" style="width:13%">Сумма, $</th></tr></thead><tbody>` +
+    (rows.length ? rows.map((x) => {
+      const b = S.buy[x.l.inventory_id] || {};
+      const pr = b.price != null ? b.price : String(x.g.cost || '');
+      return `<tr><td title="${esc(x.l.name)}">${esc(x.l.name)}</td><td class="r">${fq(Math.max(0, x.g.qty))}</td><td class="r bad">${fq(x.need)}</td>
+      <td class="in"><select data-ch="sup" data-id="${x.l.inventory_id}" aria-label="Поставщик: ${esc(x.l.name)}">${opts(sup, b.sup, '— выберите —')}</select></td>
+      <td class="in"><input class="r" inputmode="decimal" data-in="bprice" data-id="${x.l.inventory_id}" value="${esc(pr)}" aria-label="Цена закупа: ${esc(x.l.name)}"></td>
+      <td class="r" id="bsum-${x.l.inventory_id}">${fmt(num(pr) * x.need)}</td></tr>`;
+    }).join('') : `<tr><td colspan="6" class="ok" style="padding:6px 8px">${draft() && draft().lines.length ? 'Все товары накладной есть на складе.' : 'Здесь появятся товары, которых не хватает на складе.'}</td></tr>`) + '</tbody></table>';
+  renderShortFoot();
+}
+function renderShortFoot() {
+  const rows = shortRows();
+  const tot = rows.reduce((a, x) => { const b = S.buy[x.l.inventory_id] || {}; return a + num(b.price != null ? b.price : x.g.cost) * x.need; }, 0);
+  $('shortfoot').innerHTML = `<span>Нет в наличии: <b>${rows.length}</b></span><span>Закуп: <b>${fmt(tot)} $</b></span><button class="btn" style="margin-left:auto" data-act="buyreq" ${rows.length ? '' : 'disabled'}>Сохранить заявку поставщикам</button>`;
+}
+
+/* ============ o'ng panel: sarlavha ============ */
+function renderHead() {
+  if (S.view === 'kpi' || S.view === 'rep' || S.view === 'set') { $('naklhead').innerHTML = ''; return; }
+  const d = draft();
+  if (!d) { $('naklhead').innerHTML = '<div class="cname">Выберите контрагента</div>'; return; }
+  const projs = S.projects.filter((p) => !p.client_id || p.client_id === S.client).map((p) => p.name);
+  if (d.project && !projs.includes(d.project)) projs.unshift(d.project);
+  $('naklhead').innerHTML = `<div class="cname">${esc(clientName(S.client))}</div>
+  <div class="head">
+    <div class="col">
+      <div class="kind" role="group" aria-label="Тип накладной"><button class="${d.kind === 'sale' ? 'on' : ''}" data-act="kind" data-k="sale">Продажа (мы передали)</button><button class="${d.kind === 'purchase' ? 'on' : ''}" data-act="kind" data-k="purchase">Приход (нам передали)</button></div>
+      <label>Проект: <select data-ch="d" data-f="project">${opts(projs, d.project, '— без проекта —')}<option value="__new">+ Новый проект…</option></select></label>
+      <label>Расчётчик: <select data-ch="d" data-f="engineer">${opts(staffOf('engineer'), d.engineer, '— без расчёта —')}</select></label>
+      ${d.calc_id ? `<span>по расчёту <b>${esc(d.calc_no || '')}</b></span>` : ''}
+    </div>
+    <div class="col">
+      <label>Менеджер: <select data-ch="d" data-f="manager">${opts(staffOf('manager'), d.manager, '— выберите —')}</select></label>
+      <label>Комплектовщик: <select data-ch="d" data-f="picker">${opts(staffOf('picker'), d.picker, '— выберите —')}</select></label>
+      <label>Комментарий: <input data-in="dcomment" value="${esc(d.comment)}" placeholder="в описание genfin"></label>
+    </div>
+    <div class="col" style="align-items:center;min-width:170px">
+      <span class="nno">Накладная (новая)</span><span>${today().split('-').reverse().join('.')}</span>
+      ${S.lastNakl ? `<button class="btn" data-act="print" data-id="${S.lastNakl.id}">🖶 Печать № ${esc(S.lastNakl.no)}</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ============ ko'rinishlar ============ */
+function renderView() {
+  if (S.view === 'nakl') return viewNakl();
+  if (S.view === 'kpi') return viewKpi();
+  if (S.view === 'hist') return viewHist();
+  if (S.view === 'rep') return viewRep();
+  if (S.view === 'set') return viewSet();
+}
+function viewNakl() {
+  const d = draft();
+  if (!d) { $('view').innerHTML = '<div class="empty">Выберите контрагента слева.</div>'; return; }
+  const G = goodsById();
+  const canPrice = S.me.can_edit_price || S.me.role === 'admin';
+  $('view').innerHTML = `<div class="tbl" style="border:0;flex:1.6"><table class="g"><thead><tr><th style="width:52%">Наименование</th><th class="c" style="width:12%">Кол-во</th><th class="c" style="width:15%">Цена ${d.kind === 'sale' ? 'продажи' : 'прихода'}</th><th class="c" style="width:16%">Итого</th><th style="width:5%"></th></tr></thead><tbody>` +
+    (d.lines.length ? d.lines.map((l, i) => {
+      const g = G[l.inventory_id];
+      const changed = l.base != null && Math.abs(num(l.price) - l.base) > 0.001;
+      return `<tr><td title="${esc(l.name)}">${esc(l.name)}${g ? ` <span style="color:#888">(${fq(g.qty)} ${esc(g.unit)})</span>` : ''}</td>
+      <td class="in"><input class="c" inputmode="decimal" data-in="qty" data-i="${i}" value="${esc(l.qty)}" aria-label="Количество: ${esc(l.name)}"></td>
+      <td class="in"><input class="r${changed ? ' changed' : ''}" inputmode="decimal" data-in="price" data-i="${i}" value="${esc(l.price)}" ${canPrice ? '' : 'readonly'} aria-label="Цена: ${esc(l.name)}"></td>
+      <td class="r" id="lsum-${i}">${fmt(num(l.qty) * num(l.price))}</td><td class="c"><button class="del" data-act="dline" data-i="${i}" aria-label="Удалить: ${esc(l.name)}">×</button></td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="empty">Добавьте товары из дерева «Товары и группы» слева.</td></tr>') +
+    `</tbody></table></div>
+    <div class="totals" id="ntotals"></div>
+    <div class="balbox" id="balbox"></div>`;
+  renderTotals(); renderBalance();
+}
+function renderTotals() {
+  const d = draft(); if (!d || !$('ntotals')) return;
+  const q = d.lines.reduce((a, l) => a + num(l.qty), 0);
+  $('ntotals').innerHTML = `<span>Позиций: ${d.lines.length} · кол-во: ${fq(q)}</span><span>ВСЕГО: &nbsp;<b>${fmt(lineTotal(d))} $</b> &nbsp;(${fmt(lineTotal(d) * S.rate, 0)} so‘m)</span>`;
+}
+function renderBalance() {
+  const d = draft(); if (!d || !$('balbox')) return;
+  const tot = lineTotal(d);
+  const owes = S.bal[S.client];              // musbat = u bizdan qarz
+  const now = owes == null ? null : -owes;   // ekranda: bizdan qarz = manfiy
+  const after = now == null ? null : now + (d.kind === 'sale' ? -tot : tot);
+  $('balbox').innerHTML = `
+    <button class="btn pri" data-act="post" ${d.lines.length ? '' : 'disabled'}>ОК — провести</button><span>СУММА НАКЛАДНОЙ: &nbsp;<b>${fmt(tot)} $</b> &nbsp;(${fmt(tot * S.rate, 0)} so‘m)</span>
+    <button class="btn" data-act="clear" ${d.lines.length ? '' : 'disabled'}>Отмена</button><span>БАЛАНС В GENFIN СЕЙЧАС: &nbsp;${now == null ? '<span class="warn">загрузка…</span>' : `<b class="${sgnCls(now)}">${signed(now)} $</b>`} <button class="btn" style="padding:0 6px" data-act="rebal" title="Обновить баланс">⟳</button></span>
+    <span></span><span>ПОСЛЕ ПРОВЕДЕНИЯ: &nbsp;${after == null ? '—' : `<b class="${sgnCls(after)}">${signed(after)} $</b> &nbsp;(${signed(after * S.rate, 0)} so‘m)`}</span>`;
+}
+
+/* ---------- KPI ---------- */
+async function loadCalcs() {
+  try { S.kpi.list = await api('GET', `/api/calcs?month=${S.kpi.month}`); } catch (e) { toast(e.message, true); }
+  if (S.view === 'kpi') viewKpi();
+}
+function newCalcForm() {
+  return { id: null, no: '', client_id: S.client, client_name: clientName(S.client), project: '', system_type: 'Отопление', area: '', comment: '', engineer: staffOf('engineer')[0] || '', status: 'wait', lines: [] };
+}
+function viewKpi() {
+  const K = S.kpi;
+  if (!K.form) K.form = newCalcForm();
+  const f = K.form;
+  const list = K.list.filter((c) => !K.engineer || c.engineer === K.engineer);
+  const pct = num(S.settings.kpi_percent);
+  const kpiOf = (c) => (c.status === 'sold' || S.settings.kpi_only_sold !== '1' && c.status !== 'refused') ? c.total * pct / 100 : 0;
+  const stName = { wait: 'Ожидает', sold: 'Продано', refused: 'Отказ' };
+  const months = []; { const d = new Date(); for (let i = 0; i < 12; i++) { const m = new Date(d.getFullYear(), d.getMonth() - i, 1); months.push(m.toISOString().slice(0, 7)); } }
+  const projs = S.projects.filter((p) => !p.client_id || p.client_id === f.client_id).map((p) => p.name);
+  $('view').innerHTML = `<div class="kpi">
+  <div class="panel side">
+    <div class="phead"><div class="t" style="font-size:12px">Расчёты инженера</div>
+      <div class="s" style="display:flex;gap:6px"><select data-ch="keng" style="flex:1;height:20px" aria-label="Расчётчик">${opts(staffOf('engineer'), K.engineer, 'Все расчётчики')}</select>
+      <select data-ch="kmonth" style="height:20px" aria-label="Месяц">${months.map((m) => `<option value="${m}"${m === K.month ? ' selected' : ''}>${m.split('-').reverse().join('.')}</option>`).join('')}</select></div></div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px">
+      <div class="tile"><div>Расчётов</div><b>${list.length}</b></div>
+      <div class="tile"><div>Продано</div><b class="ok">${list.filter((c) => c.status === 'sold').length}</b></div>
+      <div class="tile"><div>KPI, $</div><b class="ok">${fmt(list.reduce((a, c) => a + kpiOf(c), 0))}</b></div>
+    </div>
+    <div style="flex:1;min-height:0;overflow:auto;border-top:1px solid #9C9CC8">
+      ${list.map((c) => `<div class="calc${f.id === c.id ? ' sel' : ''}" data-act="kopen" data-id="${c.id}"><div class="l"><b>${esc(c.no)} · ${esc(c.client_name)}</b><span>${fmt(c.total)} $</span></div>
+      <div class="l l2"><span>${esc(c.date.split('-').reverse().join('.'))} · ${esc(c.project || '—')} · ${esc(c.engineer)}</span><span><span class="st-${c.status}">${stName[c.status]}</span> · KPI ${kpiOf(c) ? fmt(kpiOf(c)) : '—'}</span></div></div>`).join('') || '<div class="empty" style="background:#FFF">Расчётов за месяц нет</div>'}
+    </div>
+  </div>
+  <div class="mid">
+    <div style="display:flex;gap:10px;align-items:center;padding:5px 10px;background:#EEEEFB;border-bottom:1px solid #B4B4E6"><b style="font-size:13px">${f.id ? 'Расчёт № ' + esc(f.no) : 'Новый расчёт'}</b>
+      ${f.id ? `<select data-ch="kstatus" style="height:20px" aria-label="Статус">${Object.entries(stName).map(([k, v]) => `<option value="${k}"${f.status === k ? ' selected' : ''}>${v}</option>`).join('')}</select>` : ''}
+      <span style="flex:1"></span><button class="btn" data-act="knew">+ Новый расчёт</button></div>
+    <div class="form">
+      <span>Клиент</span><div class="drop"><input type="search" data-in="kcq" value="${esc(K.kcq ?? f.client_name)}" placeholder="🔍 Найти клиента…" aria-label="Клиент расчёта"><div id="kclist"></div></div>
+      <span>Проект</span><select data-ch="kf" data-f="project">${opts(projs.includes(f.project) || !f.project ? projs : [f.project, ...projs], f.project, '— без проекта —')}<option value="__new">+ Новый проект…</option></select>
+      <span>Расчётчик</span><select data-ch="kf" data-f="engineer">${opts(staffOf('engineer'), f.engineer, '— выберите —')}</select>
+      <span>Тип системы</span><select data-ch="kf" data-f="system_type">${opts(['Отопление', 'Тёплый пол', 'Водоснабжение', 'Канализация', 'Насосная станция', 'Другое'], f.system_type)}</select>
+      <span>Площадь, м²</span><input data-in="kf" data-f="area" value="${esc(f.area)}">
+      <span>Комментарий</span><input data-in="kf" data-f="comment" value="${esc(f.comment)}" placeholder="Этажность, котёл, особенности…">
+    </div>
+    <div class="tbl" style="border:0"><table class="g"><thead><tr><th style="width:52%">Наименование</th><th class="c" style="width:14%">Кол-во</th><th class="c" style="width:14%">Цена, $</th><th class="c" style="width:15%">Итого, $</th><th style="width:5%"></th></tr></thead><tbody>
+      ${f.lines.length ? f.lines.map((l, i) => `<tr><td title="${esc(l.name)}">${esc(l.name)}</td><td class="in"><input class="c" inputmode="decimal" data-in="kqty" data-i="${i}" value="${esc(l.qty)}" aria-label="Количество: ${esc(l.name)}"></td><td class="r">${fmt(l.price)}</td><td class="r" id="ksum-${i}">${fmt(num(l.qty) * l.price)}</td><td class="c"><button class="del" data-act="kdel" data-i="${i}" aria-label="Удалить: ${esc(l.name)}">×</button></td></tr>`).join('')
+        : '<tr><td colspan="5" class="empty">Выберите товары в каталоге справа.</td></tr>'}
+    </tbody></table></div>
+    <div class="foot" style="border:0;border-top:1px solid #A0A0A0;padding:6px 10px"><span id="ktotal"></span><span style="flex:1"></span>
+      <button class="btn" data-act="kclear">Очистить</button><button class="btn pri" data-act="ksave">Сохранить расчёт</button><button class="btn" data-act="ktonakl">Перенести в накладную →</button></div>
+  </div>
+  <div class="panel cat-side"><div class="phead"><div class="t" style="font-size:12px">Каталог товаров</div><div class="s"><input type="search" data-in="kq" value="${esc(K.kq)}" placeholder="🔍 Поиск товара…" aria-label="Поиск в каталоге"></div></div><div id="kcat"></div></div>
+  </div>`;
+  renderKClients(); renderKCat(); renderKTotal();
+}
+function renderKClients() {
+  const K = S.kpi; const el = $('kclist'); if (!el) return;
+  if (K.kcq == null || K.kcq === K.form.client_name) { el.innerHTML = ''; return; }
+  const q = K.kcq.toLowerCase();
+  const m = S.clients.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 15);
+  el.innerHTML = `<div class="list">${m.map((c) => `<button type="button" class="rowbtn" data-act="kpick" data-id="${c.id}">${esc(c.name)}</button>`).join('') || '<div class="empty">Не найдено</div>'}</div>`;
+}
+function renderKCat() {
+  const q = S.kpi.kq.trim().toLowerCase(); const el = $('kcat'); if (!el) return;
+  const groups = {};
+  for (const g of S.goods) if (!q || g.name.toLowerCase().includes(q) || g.group.toLowerCase().includes(q)) (groups[g.group] = groups[g.group] || []).push(g);
+  el.innerHTML = Object.entries(groups).map(([grp, items]) => `<div style="padding:3px 8px 1px;font-weight:700;color:#1A1A60">⊟ ${esc(grp)}</div>` +
+    items.map((g) => `<button type="button" class="rowbtn item" style="padding-left:20px" data-act="kadd" data-id="${g.id}" aria-label="Добавить в расчёт: ${esc(g.name)}"><span>+ ${esc(g.name)}</span><span class="st">${fmt(g.price)}</span></button>`).join('')).join('') || '<div class="empty">Не найдено</div>';
+}
+function renderKTotal() {
+  const t = S.kpi.form.lines.reduce((a, l) => a + num(l.qty) * l.price, 0);
+  if ($('ktotal')) $('ktotal').innerHTML = `ИТОГО РАСЧЁТА: <b style="font-size:13px">${fmt(t)} $</b> (${fmt(t * S.rate, 0)} so‘m)`;
+}
+
+/* ---------- xaridlar tarixi ---------- */
+async function loadHist() {
+  const id = S.client; if (!id) return;
+  S.hist.rows = null; S.hist.for = id; viewHist();
+  try { const r = await api('GET', '/api/history/' + id); if (S.hist.for === id) { S.hist.rows = r; if (S.view === 'hist') viewHist(); } } catch (e) { toast(e.message, true); }
+}
+function viewHist() {
+  const H = S.hist;
+  if (H.for !== S.client) { loadHist(); return; }
+  $('view').innerHTML = `<div class="bar"><b>История покупок: ${esc(clientName(S.client))}</b>
+    <label>Период: <select data-ch="hper">${[['all', 'Все время'], ['year', 'Этот год'], ['3m', 'Последние 3 месяца'], ['month', 'Этот месяц']].map(([k, v]) => `<option value="${k}"${H.period === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <input type="search" data-in="hq" value="${esc(H.q)}" placeholder="🔍 Товар…" style="width:170px" aria-label="Поиск по истории"><button class="btn" data-act="hreload">⟳</button></div>
+    <div class="tbl" style="border:0" id="htbl"></div><div class="totals" id="hfoot"></div>`;
+  renderHistTable();
+}
+function renderHistTable() {
+  const H = S.hist; if (!$('htbl')) return;
+  if (H.rows == null) { $('htbl').innerHTML = '<div class="empty">Загрузка из genfin…</div>'; $('hfoot').innerHTML = ''; return; }
+  const now = today(); let from = '';
+  if (H.period === 'year') from = now.slice(0, 4) + '-01-01';
+  if (H.period === 'month') from = now.slice(0, 7) + '-01';
+  if (H.period === '3m') { const d = new Date(); d.setMonth(d.getMonth() - 3); from = d.toISOString().slice(0, 10); }
+  const q = H.q.trim().toLowerCase();
+  const rows = H.rows.filter((r) => (!from || r.date >= from) && (!q || r.name.toLowerCase().includes(q)));
+  $('htbl').innerHTML = `<table class="g"><thead><tr><th style="width:11%">Дата</th><th style="width:22%">Документ</th><th style="width:37%">Наименование</th><th class="c" style="width:8%">Кол-во</th><th class="r" style="width:10%">Цена, $</th><th class="r" style="width:12%">Сумма, $</th></tr></thead><tbody>` +
+    (rows.map((r, i) => { const first = i === 0 || rows[i - 1].oid !== r.oid; return `<tr><td style="${first ? 'font-weight:700' : 'color:#AAA'}">${esc((r.date || '').split('-').reverse().join('.'))}</td><td style="${first ? '' : 'color:#AAA'}" title="${esc(r.doc)}">${esc(r.doc)}</td><td title="${esc(r.name)}">${esc(r.name)}</td><td class="c">${fq(r.qty)}</td><td class="r">${fmt(r.price)}</td><td class="r ${r.sum < 0 ? 'bad' : ''}">${fmt(r.sum)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Нет записей</td></tr>') + '</tbody></table>';
+  const docs = new Set(rows.map((r) => r.oid)).size;
+  $('hfoot').innerHTML = `<span>Документов: ${docs}</span><span>Позиций: ${rows.length}</span><span>ВСЕГО ЗА ПЕРИОД: <b>${fmt(rows.reduce((a, r) => a + r.sum, 0))} $</b></span>`;
+}
+
+/* ---------- hisobotlar ---------- */
+async function loadRep() {
+  const R = S.rep; R.rows = null; R.loading = true; viewRep();
+  try {
+    R.rows = await api('GET', `/api/reports?mode=${R.mode}&day=${R.day}&month=${R.month}&manager=${encodeURIComponent(R.manager)}`);
+  } catch (e) { R.rows = []; toast(e.message, true); }
+  R.loading = false;
+  if (S.view === 'rep') viewRep();
+}
+function repData() {
+  const R = S.rep, rows = R.rows || [];
+  const sales = rows.filter((r) => r.kind === 'sale'), buys = rows.filter((r) => r.kind !== 'sale');
+  const sum = (a, k = 'total') => a.reduce((x, r) => x + (r[k] || 0), 0);
+  if (R.mode === 'month') {
+    const byDay = {};
+    for (const r of rows) { const d = byDay[r.date] = byDay[r.date] || { n: 0, s: 0, b: 0, p: 0 }; d.n++; if (r.kind === 'sale') { d.s += r.total; d.p += r.profit; } else d.b += r.total; }
+    return {
+      tiles: [['Продажи', fmt(sum(sales)) + ' $', 'ok'], ['Закуп (приход)', fmt(sum(buys)) + ' $', ''], ['Валовая прибыль', fmt(sum(sales, 'profit')) + ' $', 'ok'], ['Накладных', rows.length, '']],
+      head: ['Дата', 'Накладных', 'Продажи, $', 'Закуп, $', 'Прибыль, $', 'Продажи, so‘m'],
+      body: Object.entries(byDay).sort().map(([d, v]) => [d.split('-').reverse().join('.'), v.n, fmt(v.s), v.b ? fmt(v.b) : '—', fmt(v.p), fmt(v.s * S.rate, 0)]),
+      foot: `Итого за месяц: продажи ${fmt(sum(sales))} $ (${fmt(sum(sales) * S.rate, 0)} so‘m) · средний чек ${fmt(sales.length ? sum(sales) / sales.length : 0)} $`,
+    };
+  }
+  return {
+    tiles: [['Продажи за день', fmt(sum(sales)) + ' $', 'ok'], ['Приход', fmt(sum(buys)) + ' $', ''], ['Накладных', rows.length, ''], ['Прибыль', fmt(sum(sales, 'profit')) + ' $', 'ok']],
+    head: ['Время', '№', 'Контрагент', 'Менеджер', 'Тип', 'Сумма, $'],
+    body: rows.map((r) => [(r.created_at || '').slice(11, 16), r.no, r.client_name, r.manager || '—', r.kind === 'sale' ? 'Продажа' : 'Приход', fmt(r.total)]),
+    foot: `Итого за день: продажи ${fmt(sum(sales))} $ · приход ${fmt(sum(buys))} $`,
+  };
+}
+function viewRep() {
+  const R = S.rep;
+  if (!(S.me.role === 'admin' || S.me.can_reports)) { $('view').innerHTML = '<div class="empty">Нет доступа к отчётам. Права выдаёт администратор в настройках.</div>'; return; }
+  if (R.rows == null && !R.loading) { loadRep(); return; }
+  const D = R.rows ? repData() : null;
+  $('view').innerHTML = `<div class="bar noprint"><b>Отчёты</b>
+    <div class="kind"><button class="${R.mode === 'day' ? 'on' : ''}" data-act="rmode" data-m="day">За день</button><button class="${R.mode === 'month' ? 'on' : ''}" data-act="rmode" data-m="month">За месяц</button></div>
+    ${R.mode === 'day' ? `<label>Дата: <input type="date" data-ch="rday" value="${R.day}"></label>` : `<label>Месяц: <input type="month" data-ch="rmonth" value="${R.month}"></label>`}
+    <label>Менеджер: <select data-ch="rman">${opts(staffOf('manager'), R.manager, 'Все')}</select></label>
+    <span style="flex:1"></span><button class="btn" data-act="rprint">Печать</button><button class="btn" data-act="rcsv" ${D ? '' : 'disabled'}>Excel (CSV)</button></div>
+    ${D ? `<div class="tiles">${D.tiles.map(([k, v, c]) => `<div class="tile"><div>${k}</div><b class="${c}">${v}</b></div>`).join('')}</div>
+    <div class="tbl" style="border:0"><table class="g auto"><thead><tr>${D.head.map((h, i) => `<th class="${i >= 2 && R.mode === 'month' || i === 5 ? 'r' : ''}">${h}</th>`).join('')}</tr></thead><tbody>
+    ${D.body.map((r) => `<tr>${r.map((c, i) => `<td class="${i >= 2 && R.mode === 'month' || i === 5 ? 'r' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="6" class="empty">Нет накладных за период</td></tr>'}
+    </tbody></table></div><div class="totals">${D.foot}<span style="color:#777">· только накладные, проведённые через эту программу</span></div>` : '<div class="empty">Загрузка…</div>'}`;
+}
+
+/* ---------- sozlamalar ---------- */
+async function loadSet() {
+  if (S.me.role !== 'admin') { S.set = {}; viewSet(); return; }
+  try { S.set = await api('GET', '/api/settings'); } catch (e) { toast(e.message, true); S.set = {}; }
+  if (S.view === 'set') viewSet();
+}
+function viewSet() {
+  if (S.set == null) { $('view').innerHTML = '<div class="empty">Загрузка…</div>'; loadSet(); return; }
+  const pw = `<section><h3>Мой пароль</h3><div class="row"><span>Старый пароль</span><input type="password" id="pw_old"><span>Новый пароль</span><input type="password" id="pw_new"><span></span><button class="btn" data-act="pwsave" style="justify-self:start">Сменить пароль</button></div></section>`;
+  if (S.me.role !== 'admin') { $('view').innerHTML = `<div class="sets">${pw}<section><h3>Настройки</h3><div class="row"><span></span><span>Остальные настройки доступны администратору.</span></div></section></div>`; return; }
+  const s = S.set.settings || {}; const st = S.set.staff || [];
+  const v = (k) => esc(s[k] ?? '');
+  const ck = (k) => (s[k] === '1' ? 'checked' : '');
+  const staffBox = (kind, title) => `<span>${title}</span><div><div class="chips">${st.filter((x) => x.kind === kind).map((x) => `<span class="chip">${esc(x.name)} <button class="del" data-act="sdel" data-id="${x.id}" aria-label="Удалить ${esc(x.name)}">×</button></span>`).join('') || '<span style="color:#888">пусто</span>'}</div>
+    <div style="display:flex;gap:4px;margin-top:3px"><input type="text" id="new_${kind}" placeholder="Имя" style="flex:1"><button class="btn" data-act="sadd" data-k="${kind}">Добавить</button></div></div>`;
+  $('view').innerHTML = `<div class="sets">
+  <section><h3>Подключение к genfin</h3><div class="row">
+    <span>Адрес API</span><input type="text" data-s="api_url" value="${v('api_url')}">
+    <span>API-ключ</span><input type="password" data-s="api_key" value="${v('api_key')}" placeholder="gf_live_… (чтение и запись)" autocomplete="off">
+    <span>Направление</span><input type="text" data-s="direction_name" value="${v('direction_name')}">
+    <span>Статус</span><span id="chk">${S.demo ? '<span class="warn">ДЕМО-режим (ключ не задан)</span>' : '<span class="ok">ключ задан</span>'}</span>
+    <span></span><button class="btn" data-act="check" style="justify-self:start">Проверить подключение</button></div></section>
+  <section><h3>Валюта и курс</h3><div class="row">
+    <span>Курс $</span><select data-s="rate_mode"><option value="auto"${s.rate_mode === 'auto' ? ' selected' : ''}>Автоматически из genfin (ЦБ)</option><option value="manual"${s.rate_mode === 'manual' ? ' selected' : ''}>Вручную</option></select>
+    <span>Курс вручную, so‘m</span><input type="text" data-s="rate_manual" value="${v('rate_manual')}">
+    <span>Долги в genfin в валюте</span><select data-s="debt_currency">${opts(['UZS', 'USD'], s.debt_currency)}</select>
+    <span>Сейчас</span><span>1 $ = ${fmt(S.rate, 0)} so‘m</span></div></section>
+  <section class="full"><h3>Пользователи и права</h3>
+    <table class="g auto"><thead><tr><th>Логин</th><th>Имя</th><th>Роль</th><th class="c">Менять цену</th><th class="c">Отчёты</th><th class="c">Активен</th><th></th></tr></thead><tbody>
+    ${(S.set.users || []).map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td>${{ admin: 'Администратор', manager: 'Менеджер', engineer: 'Расчётчик' }[u.role]}</td><td class="c">${u.can_edit_price ? '✓' : ''}</td><td class="c">${u.can_reports ? '✓' : ''}</td><td class="c">${u.active ? '✓' : '—'}</td><td class="c"><button class="btn" style="padding:0 6px" data-act="uedit" data-id="${u.id}">Изменить</button></td></tr>`).join('')}
+    </tbody></table><div style="padding:4px 8px"><button class="btn" data-act="uedit" data-id="">+ Добавить пользователя</button></div></section>
+  <section><h3>Справочники</h3><div class="row">
+    ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}${staffBox('engineer', 'Расчётчики')}${staffBox('supplier', 'Поставщики')}
+    <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => `<span class="chip">${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
+  </div></section>
+  <section><h3>KPI расчётчика</h3><div class="row">
+    <span>Процент KPI</span><span><input type="text" data-s="kpi_percent" value="${v('kpi_percent')}" style="width:60px"> % от суммы расчёта</span>
+    <span></span><label><input type="checkbox" data-s="kpi_only_sold" ${ck('kpi_only_sold')}> Только если расчёт продан</label></div>
+    <h3>Печать накладной</h3><div class="row">
+    <span>Название фирмы</span><input type="text" data-s="firm_name" value="${v('firm_name')}">
+    <span>Телефон</span><input type="text" data-s="firm_phone" value="${v('firm_phone')}">
+    <span>Формат</span><select data-s="print_format">${opts(['A4', 'A5', 'Чек 80 мм'], s.print_format)}</select>
+    <span></span><label><input type="checkbox" data-s="print_balance" ${ck('print_balance')}> Печатать баланс контрагента</label></div>
+    <h3>Склад</h3><div class="row">
+    <span>Мало на складе, если</span><span>меньше <input type="text" data-s="min_stock" value="${v('min_stock')}" style="width:50px"></span>
+    <span></span><label><input type="checkbox" data-s="allow_negative" ${ck('allow_negative')}> Разрешить продажу в минус</label></div></section>
+  ${pw}
+  <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn" data-act="sreset">Отмена</button><button class="btn pri" data-act="ssave">Сохранить</button></div>
+  </div>`;
+}
+function userModal(id) {
+  const u = id ? S.set.users.find((x) => x.id === +id) : { username: '', name: '', role: 'manager', can_edit_price: 1, can_reports: 0, active: 1 };
+  modal(`<h3>${id ? 'Пользователь ' + esc(u.username) : 'Новый пользователь'}</h3>
+  <div class="row"><span>Логин</span><input id="u_login" value="${esc(u.username)}" ${id ? 'disabled' : ''}></div>
+  <div class="row"><span>Имя</span><input id="u_name" value="${esc(u.name)}"></div>
+  <div class="row"><span>${id ? 'Новый пароль' : 'Пароль'}</span><input id="u_pw" type="password" placeholder="${id ? 'оставьте пустым — без изменений' : 'не короче 6 символов'}"></div>
+  <div class="row"><span>Роль</span><select id="u_role">${[['manager', 'Менеджер'], ['engineer', 'Расчётчик'], ['admin', 'Администратор']].map(([k, v]) => `<option value="${k}"${u.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div class="row"><span></span><label><input type="checkbox" id="u_price" ${u.can_edit_price ? 'checked' : ''}> Может менять цену</label></div>
+  <div class="row"><span></span><label><input type="checkbox" id="u_rep" ${u.can_reports ? 'checked' : ''}> Видит отчёты</label></div>
+  ${id ? `<div class="row"><span></span><label><input type="checkbox" id="u_act" ${u.active ? 'checked' : ''}> Активен</label></div>` : ''}
+  <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="usave" data-id="${id || ''}">Сохранить</button></div>`);
+}
+
+/* ============ yorliqlar ============ */
+function renderTabs() {
+  const T = [['nakl', 'НАКЛАДНЫЕ'], ['kpi', 'РАСЧЁТЫ (KPI)'], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ['set', '⚙ НАСТРОЙКИ']];
+  $('tabs').innerHTML = T.map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-act="tab" data-v="${k}">${n}</button>`).join('');
+}
+function renderAll() {
+  $('left').classList.toggle('hide', S.view === 'kpi');
+  renderClients(); renderTree(); renderShort(); renderHead(); renderView(); renderTabs();
+}
+
+/* ============ amallar ============ */
+function addLine(g) {
+  const d = draft(); if (!d) return toast('Сначала выберите контрагента', true);
+  const l = d.lines.find((x) => x.inventory_id === g.id);
+  if (l) l.qty = String(num(l.qty) + 1);
+  else d.lines.push({ inventory_id: g.id, name: g.name, qty: '1', price: String(d.kind === 'sale' ? g.price : g.cost), base: d.kind === 'sale' ? g.price : g.cost });
+  saveDrafts(); renderClients(); renderShort(); if (S.view === 'nakl') viewNakl();
+}
+async function newProject(clientId) {
+  const name = prompt('Название проекта:');
+  if (!name || !name.trim()) return '';
+  try { const r = await api('POST', '/api/projects', { name: name.trim(), client_id: clientId }); S.projects.push({ id: r.id, name: name.trim(), client_id: clientId }); return name.trim(); } catch (e) { toast(e.message, true); return ''; }
+}
+async function postNakl() {
+  const d = draft(); const tot = lineTotal(d);
+  const bad = d.lines.find((l) => num(l.qty) <= 0 || num(l.price) < 0);
+  if (bad) return toast('Проверьте количество и цену: ' + bad.name, true);
+  if (!confirm(`${d.kind === 'sale' ? 'Продажа (мы передали)' : 'Приход (нам передали)'}\nКонтрагент: ${clientName(S.client)}\nСумма: ${fmt(tot)} $\n\nПровести накладную в genfin?`)) return;
+  const btn = document.querySelector('[data-act="post"]'); if (btn) btn.disabled = true;
+  try {
+    const r = await api('POST', '/api/nakl', { ...d, client_id: S.client, client_name: clientName(S.client), lines: d.lines.map((l) => ({ inventory_id: l.inventory_id, name: l.name, qty: num(l.qty), price: num(l.price) })) });
+    S.lastNakl = r; toast(`Накладная № ${r.no} проведена в genfin (${fmt(r.total)} $)`);
+    delete S.drafts[S.client]; saveDrafts(); delete S.bal[S.client]; S.hist.for = null;
+    S.goods = await api('GET', '/api/goods?force=1');
+    renderAll(); loadBalance(true);
+  } catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
+}
+function downloadCSV() {
+  const D = repData();
+  const rows = [D.head, ...D.body].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + rows], { type: 'text/csv;charset=utf-8' }));
+  a.download = `otchet_${S.rep.mode === 'day' ? S.rep.day : S.rep.month}.csv`; a.click();
+}
+
+const ACT = {
+  client: (el) => { S.client = +el.dataset.id; renderClients(); renderShort(); renderHead(); if (S.view === 'hist') loadHist(); else renderView(); loadBalance(); },
+  grp: (el) => { S.openGrp = S.openGrp === el.dataset.g ? null : el.dataset.g; renderTree(); },
+  add: (el) => { const g = S.goods.find((x) => x.id === +el.dataset.id); if (g) addLine(g); },
+  kind: (el) => { const d = draft(); if (!d || d.kind === el.dataset.k) return; d.kind = el.dataset.k; const G = goodsById(); d.lines.forEach((l) => { const g = G[l.inventory_id]; if (g) { l.price = String(d.kind === 'sale' ? g.price : g.cost); l.base = num(l.price); } }); saveDrafts(); renderShort(); renderHead(); renderView(); },
+  dline: (el) => { const d = draft(); d.lines.splice(+el.dataset.i, 1); saveDrafts(); renderClients(); renderShort(); viewNakl(); },
+  clear: () => { if (confirm('Очистить накладную?')) { delete S.drafts[S.client]; saveDrafts(); renderAll(); } },
+  post: postNakl,
+  rebal: () => { delete S.bal[S.client]; renderBalance(); loadBalance(true); },
+  print: (el) => window.open('/print/' + el.dataset.id, '_blank'),
+  buyreq: async () => {
+    const rows = shortRows().map((x) => { const b = S.buy[x.l.inventory_id] || {}; return { inventory_id: x.l.inventory_id, name: x.l.name, qty: x.need, supplier: b.sup || '', price: num(b.price != null ? b.price : x.g.cost) }; });
+    try { const r = await api('POST', '/api/purchase-requests', { rows, client_name: clientName(S.client) }); toast(`Заявка сохранена: ${r.saved} поз.`); } catch (e) { toast(e.message, true); }
+  },
+  tab: (el) => { S.view = el.dataset.v; if (S.view === 'kpi') loadCalcs(); if (S.view === 'rep') S.rep.rows = null; if (S.view === 'set') S.set = null; renderAll(); },
+  // KPI
+  kopen: (el) => { const c = S.kpi.list.find((x) => x.id === +el.dataset.id); if (!c) return; S.kpi.form = { ...c, lines: c.lines.map((l) => ({ ...l, qty: String(l.qty) })) }; S.kpi.kcq = null; viewKpi(); },
+  knew: () => { S.kpi.form = newCalcForm(); S.kpi.kcq = null; viewKpi(); },
+  kpick: (el) => { const f = S.kpi.form; f.client_id = +el.dataset.id; f.client_name = clientName(f.client_id); S.kpi.kcq = null; viewKpi(); },
+  kadd: (el) => { const g = S.goods.find((x) => x.id === +el.dataset.id); const f = S.kpi.form; const l = f.lines.find((x) => x.inventory_id === g.id); if (l) l.qty = String(num(l.qty) + 1); else f.lines.push({ inventory_id: g.id, name: g.name, qty: '1', price: g.price }); viewKpi(); },
+  kdel: (el) => { S.kpi.form.lines.splice(+el.dataset.i, 1); viewKpi(); },
+  kclear: () => { S.kpi.form.lines = []; viewKpi(); },
+  ksave: async () => {
+    const f = S.kpi.form;
+    if (!f.client_id) return toast('Выберите клиента', true);
+    try { const r = await api('POST', '/api/calcs', { ...f, lines: f.lines.map((l) => ({ ...l, qty: num(l.qty) })) }); f.id = r.id; f.no = r.no; toast('Расчёт ' + r.no + ' сохранён'); await loadCalcs(); return r; } catch (e) { toast(e.message, true); }
+  },
+  ktonakl: async () => {
+    const f = S.kpi.form;
+    if (!f.lines.length) return toast('Расчёт пустой', true);
+    if (!f.id) { if (!(await ACT.ksave())) return; }
+    S.client = f.client_id; const d = draft(); const G = goodsById();
+    for (const l of f.lines) { const ex = d.lines.find((x) => x.inventory_id === l.inventory_id); const g = G[l.inventory_id]; if (ex) ex.qty = String(num(ex.qty) + num(l.qty)); else d.lines.push({ inventory_id: l.inventory_id, name: l.name, qty: String(num(l.qty)), price: String(g ? g.price : l.price), base: g ? g.price : l.price }); }
+    Object.assign(d, { kind: 'sale', calc_id: f.id, calc_no: f.no, engineer: f.engineer, project: f.project || d.project });
+    saveDrafts(); S.view = 'nakl'; renderAll(); loadBalance();
+  },
+  // tarix, hisobot
+  hreload: () => { S.hist.for = null; loadHist(); },
+  rmode: (el) => { S.rep.mode = el.dataset.m; loadRep(); },
+  rprint: () => window.print(),
+  rcsv: downloadCSV,
+  // sozlamalar
+  check: async () => { $('chk').innerHTML = '<span class="warn">проверка…</span>'; try { const r = await api('GET', '/api/check'); $('chk').innerHTML = r.ok ? `<span class="ok">✓ подключено${r.demo ? ' (демо)' : ''}</span> · направление ${r.direction_found ? '<span class="ok">найдено</span>' : '<span class="bad">не найдено</span>'}` : `<span class="bad">✗ ${esc(r.error || 'ошибка')}</span>`; } catch (e) { $('chk').innerHTML = `<span class="bad">${esc(e.message)}</span>`; } },
+  sadd: async (el) => { const k = el.dataset.k; const inp = $('new_' + k); if (!inp.value.trim()) return; try { await api('POST', '/api/staff', { kind: k, name: inp.value.trim() }); await refreshStaff(); } catch (e) { toast(e.message, true); } },
+  sdel: async (el) => { if (!confirm('Удалить из списка?')) return; await api('DELETE', '/api/staff/' + el.dataset.id); await refreshStaff(); },
+  pdel: async (el) => { if (!confirm('Удалить проект из списка?')) return; await api('DELETE', '/api/projects/' + el.dataset.id); await refreshStaff(); },
+  uedit: (el) => userModal(el.dataset.id),
+  mclose: () => modal(''),
+  usave: async (el) => {
+    const id = el.dataset.id;
+    const b = { id: id || null, username: $('u_login').value, name: $('u_name').value, password: $('u_pw').value, role: $('u_role').value, can_edit_price: $('u_price').checked, can_reports: $('u_rep').checked, active: id ? ($('u_act').checked ? 1 : 0) : 1 };
+    try { await api('POST', '/api/users', b); modal(''); toast('Сохранено'); S.set = null; viewSet(); } catch (e) { toast(e.message, true); }
+  },
+  sreset: () => { S.set = null; viewSet(); },
+  ssave: async () => {
+    const vals = {};
+    document.querySelectorAll('[data-s]').forEach((el) => { vals[el.dataset.s] = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value; });
+    try { await api('PUT', '/api/settings', vals); toast('Настройки сохранены'); const b = await api('GET', '/api/bootstrap'); Object.assign(S, { settings: b.settings, rate: b.rate, demo: b.demo }); renderTop(); S.set = null; viewSet(); loadData(true); } catch (e) { toast(e.message, true); }
+  },
+  pwsave: async () => { try { await api('POST', '/api/password', { old: $('pw_old').value, new: $('pw_new').value }); toast('Пароль изменён'); $('pw_old').value = $('pw_new').value = ''; } catch (e) { toast(e.message, true); } },
+};
+async function refreshStaff() {
+  const b = await api('GET', '/api/bootstrap'); S.staff = b.staff; S.projects = b.projects; S.set = null; viewSet();
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (el && ACT[el.dataset.act]) { e.preventDefault(); ACT[el.dataset.act](el); }
+});
+document.addEventListener('input', (e) => {
+  const el = e.target; const k = el.dataset.in;
+  if (el.id === 'q') { S.q = el.value; return renderClients(); }
+  if (el.id === 'gq') { S.gq = el.value; return renderTree(); }
+  if (!k) return;
+  const d = draft();
+  if (k === 'qty' || k === 'price') {
+    const l = d.lines[+el.dataset.i]; l[k] = el.value;
+    if (k === 'price') el.classList.toggle('changed', l.base != null && Math.abs(num(l.price) - l.base) > 0.001);
+    $('lsum-' + el.dataset.i).textContent = fmt(num(l.qty) * num(l.price));
+    saveDrafts(); renderTotals(); renderBalance(); renderShort();
+  } else if (k === 'dcomment') { d.comment = el.value; saveDrafts(); }
+  else if (k === 'bprice') { const id = +el.dataset.id; S.buy[id] = { ...(S.buy[id] || {}), price: el.value }; const x = shortRows().find((r) => r.l.inventory_id === id); if (x) $('bsum-' + id).textContent = fmt(num(el.value) * x.need); renderShortFoot(); }
+  else if (k === 'kq') { S.kpi.kq = el.value; renderKCat(); }
+  else if (k === 'kcq') { S.kpi.kcq = el.value; renderKClients(); }
+  else if (k === 'kf') { S.kpi.form[el.dataset.f] = el.value; }
+  else if (k === 'kqty') { const l = S.kpi.form.lines[+el.dataset.i]; l.qty = el.value; $('ksum-' + el.dataset.i).textContent = fmt(num(l.qty) * l.price); renderKTotal(); }
+  else if (k === 'hq') { S.hist.q = el.value; renderHistTable(); }
+});
+document.addEventListener('change', async (e) => {
+  const el = e.target; const k = el.dataset.ch; if (!k) return;
+  if (k === 'd') {
+    const d = draft(); let v = el.value;
+    if (v === '__new') { v = await newProject(S.client); }
+    d[el.dataset.f] = v; saveDrafts(); renderHead();
+  } else if (k === 'sup') { const id = +el.dataset.id; S.buy[id] = { ...(S.buy[id] || {}), sup: el.value }; }
+  else if (k === 'kf') { let v = el.value; if (v === '__new') v = await newProject(S.kpi.form.client_id); S.kpi.form[el.dataset.f] = v; viewKpi(); }
+  else if (k === 'keng') { S.kpi.engineer = el.value; viewKpi(); }
+  else if (k === 'kmonth') { S.kpi.month = el.value; loadCalcs(); }
+  else if (k === 'kstatus') { const f = S.kpi.form; try { await api('PATCH', '/api/calcs/' + f.id, { status: el.value }); f.status = el.value; await loadCalcs(); } catch (er) { toast(er.message, true); } }
+  else if (k === 'hper') { S.hist.period = el.value; renderHistTable(); }
+  else if (k === 'rday') { S.rep.day = el.value; loadRep(); }
+  else if (k === 'rmonth') { S.rep.month = el.value; loadRep(); }
+  else if (k === 'rman') { S.rep.manager = el.value; loadRep(); }
+});
+$('refresh').onclick = () => { S.bal = {}; S.hist.for = null; loadData(true); };
+$('logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
+boot().catch((e) => toast(e.message, true));

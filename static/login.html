@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход — Склад и накладные</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+body{display:flex;align-items:center;justify-content:center;height:100vh;background:#CCCCF5}
+form{background:#FFF;border:1px solid #9C9CC8;width:300px}
+form h1{margin:0;padding:6px 10px;background:#B4B4E6;font-size:13px}
+form .b{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+form input{height:26px;padding:0 6px;border:1px solid #7A7AA8;font-size:13px}
+form button{height:28px;font-size:13px}
+#err{color:#D00000;min-height:14px}
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Склад и накладные — вход</h1>
+  <div class="b">
+    <label for="u">Логин</label><input id="u" autocomplete="username" required autofocus>
+    <label for="p">Пароль</label><input id="p" type="password" autocomplete="current-password" required>
+    <div id="err" role="alert"></div>
+    <button class="btn pri" type="submit">Войти</button>
+  </div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: document.getElementById('u').value, password: document.getElementById('p').value }) });
+  if (r.ok) location.href = '/';
+  else document.getElementById('err').textContent = (await r.json().catch(() => ({}))).detail || 'Ошибка входа';
+};
+</script>
+</body>
+</html>

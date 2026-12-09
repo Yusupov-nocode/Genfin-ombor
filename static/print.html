@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Накладная</title>
+<style>
+body{font-family:Arial,sans-serif;font-size:12px;margin:16px;color:#000}
+h1{font-size:16px;margin:0 0 4px}
+.firm{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+th,td{border:1px solid #000;padding:3px 6px}
+th{background:#EEE}
+td.r{text-align:right}td.c{text-align:center}
+.tot{text-align:right;font-size:14px;font-weight:bold;margin-top:8px}
+.sign{display:flex;justify-content:space-between;margin-top:40px}
+.noprint{margin-bottom:10px}
+body.A5{font-size:11px;max-width:148mm}
+body.chek{font-size:10px;max-width:76mm;margin:4px}
+body.chek .sign{flex-direction:column;gap:20px}
+@media print{.noprint{display:none}}
+</style>
+</head>
+<body>
+<div class="noprint"><button onclick="print()">Печать</button></div>
+<div id="doc">Загрузка…</div>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (n, d = 2) => Number(n || 0).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+(async () => {
+  const id = location.pathname.split('/').pop();
+  const r = await fetch('/api/nakl/' + id);
+  if (!r.ok) { document.getElementById('doc').textContent = 'Накладная не найдена'; return; }
+  const n = await r.json(); const s = n.settings || {};
+  document.body.className = s.print_format === 'A5' ? 'A5' : s.print_format === 'Чек 80 мм' ? 'chek' : '';
+  let bal = '';
+  if (s.print_balance === '1') {
+    const b = await fetch('/api/balance/' + n.client_id).then((x) => x.json()).catch(() => null);
+    if (b && b.usd != null) { const v = -b.usd; bal = `<div>Баланс контрагента: <b>${v > 0 ? '+' : v < 0 ? '-' : ''}${fmt(Math.abs(v))} $</b></div>`; }
+  }
+  document.title = 'Накладная № ' + n.no;
+  document.getElementById('doc').innerHTML = `
+  <div class="firm"><div><b>${esc(s.firm_name || '')}</b><br>${esc(s.firm_phone || '')}</div><div>${esc(n.date.split('-').reverse().join('.'))}</div></div>
+  <h1>${n.kind === 'sale' ? 'Расходная' : 'Приходная'} накладная № ${esc(n.no)}</h1>
+  <div>Контрагент: <b>${esc(n.client_name)}</b></div>
+  ${n.project ? `<div>Проект: ${esc(n.project)}</div>` : ''}
+  ${n.manager ? `<div>Менеджер: ${esc(n.manager)}</div>` : ''}
+  <table><thead><tr><th>№</th><th>Наименование</th><th>Кол-во</th><th>Цена, $</th><th>Сумма, $</th></tr></thead><tbody>
+  ${n.lines.map((l, i) => `<tr><td class="c">${i + 1}</td><td>${esc(l.name)}</td><td class="c">${fmt(l.qty, Number.isInteger(l.qty) ? 0 : 2)}</td><td class="r">${fmt(l.price)}</td><td class="r">${fmt(l.qty * l.price)}</td></tr>`).join('')}
+  </tbody></table>
+  <div class="tot">Итого: ${fmt(n.total)} $</div>${bal}
+  <div class="sign"><span>Отпустил: ____________ ${esc(n.picker || '')}</span><span>Получил: ____________</span></div>`;
+})();
+</script>
+</body>
+</html>

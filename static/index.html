@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Склад и накладные</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    <strong>Склад и накладные</strong>
+    <span id="conn"></span>
+    <span class="grow"></span>
+    <span id="rate"></span>
+    <button class="btn" id="refresh" title="Обновить данные из genfin">⟳ Обновить</button>
+    <span id="me"></span>
+    <button class="btn" id="logout">Выход</button>
+  </div>
+  <div class="main">
+    <div class="left" id="left">
+      <div class="top">
+        <div class="panel" style="width:240px">
+          <div class="phead"><div class="t">Контрагенты</div><div class="s"><input type="search" id="q" placeholder="🔍 Поиск…" aria-label="Поиск контрагента"></div></div>
+          <div id="clients"></div>
+        </div>
+        <div class="panel" style="flex:1;min-width:0">
+          <div class="phead"><div class="t">Товары и группы</div><div class="s"><input type="search" id="gq" placeholder="🔍 Поиск товара…" aria-label="Поиск товара"></div></div>
+          <div id="tree"></div>
+        </div>
+      </div>
+      <div class="tbl" style="margin-top:4px" id="short"></div>
+      <div class="foot" id="shortfoot" style="margin-bottom:4px"></div>
+    </div>
+    <div class="right">
+      <div id="naklhead"></div>
+      <div class="view" id="view"></div>
+      <div class="tabs" id="tabs"></div>
+    </div>
+  </div>
+</div>
+<div id="modal"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

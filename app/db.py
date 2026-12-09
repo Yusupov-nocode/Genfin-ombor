@@ -1,0 +1,132 @@
+"""Dasturning o'z ma'lumotlari (SQLite): foydalanuvchilar, xodimlar, sozlamalar, hisob-kitoblar, nakladnoylar jurnali."""
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import threading
+
+DB_PATH = os.environ.get("OMBOR_DB", os.path.join(os.path.dirname(__file__), "..", "data", "ombor.db"))
+_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+  password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'manager',
+  can_edit_price INTEGER NOT NULL DEFAULT 1, can_reports INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, client_id INTEGER, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS groups(inventory_id INTEGER PRIMARY KEY, grp TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS calcs(
+  id INTEGER PRIMARY KEY, no TEXT, date TEXT, engineer TEXT, client_id INTEGER, client_name TEXT,
+  project TEXT, system_type TEXT, area TEXT, comment TEXT, total REAL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'wait', nakl_no TEXT, created_by TEXT);
+CREATE TABLE IF NOT EXISTS calc_lines(id INTEGER PRIMARY KEY, calc_id INTEGER, inventory_id INTEGER, name TEXT, qty REAL, price REAL);
+CREATE TABLE IF NOT EXISTS nakls(
+  id INTEGER PRIMARY KEY, no TEXT, date TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, kind TEXT,
+  client_id INTEGER, client_name TEXT, obligation_id INTEGER, total REAL, currency TEXT,
+  project TEXT, manager TEXT, picker TEXT, engineer TEXT, calc_id INTEGER, comment TEXT, created_by TEXT);
+CREATE TABLE IF NOT EXISTS nakl_lines(id INTEGER PRIMARY KEY, nakl_id INTEGER, inventory_id INTEGER, name TEXT, qty REAL, price REAL, cost REAL);
+CREATE TABLE IF NOT EXISTS purchase_reqs(
+  id INTEGER PRIMARY KEY, date TEXT, inventory_id INTEGER, name TEXT, qty REAL, supplier TEXT, price REAL,
+  client_name TEXT, status TEXT DEFAULT 'new', created_by TEXT);
+"""
+
+DEFAULTS = {
+    "direction_name": "AURATON",
+    "kpi_percent": "3",
+    "kpi_only_sold": "1",
+    "rate_mode": "auto",
+    "rate_manual": "12950",
+    "uzs_round": "1",
+    "debt_currency": "UZS",
+    "firm_name": "",
+    "firm_phone": "",
+    "print_format": "A4",
+    "print_balance": "1",
+    "min_stock": "5",
+    "allow_negative": "1",
+    "nakl_counter": "1",
+    "calc_counter": "1",
+}
+
+
+def conn():
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    c = sqlite3.connect(DB_PATH, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    return c
+
+
+_conn = None
+
+
+def db():
+    global _conn
+    if _conn is None:
+        _conn = conn()
+        _conn.executescript(SCHEMA)
+        for k, v in DEFAULTS.items():
+            _conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
+        _conn.commit()
+    return _conn
+
+
+def q(sql, args=()):
+    with _lock:
+        return [dict(r) for r in db().execute(sql, args).fetchall()]
+
+
+def q1(sql, args=()):
+    rows = q(sql, args)
+    return rows[0] if rows else None
+
+
+def ex(sql, args=()):
+    with _lock:
+        cur = db().execute(sql, args)
+        db().commit()
+        return cur.lastrowid
+
+
+def get_settings():
+    return {r["key"]: r["value"] for r in q("SELECT key,value FROM settings")}
+
+
+def set_settings(values: dict):
+    with _lock:
+        for k, v in values.items():
+            db().execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, str(v)))
+        db().commit()
+
+
+def next_counter(key):
+    with _lock:
+        row = db().execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        n = int(row[0]) if row else 1
+        db().execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(n + 1)))
+        db().commit()
+        return n
+
+
+# ---------- parollar ----------
+def hash_password(pw: str) -> str:
+    salt = secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 200_000).hex()
+    return f"{salt}${h}"
+
+
+def check_password(pw: str, stored: str) -> bool:
+    try:
+        salt, h = stored.split("$", 1)
+    except ValueError:
+        return False
+    return secrets.compare_digest(hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 200_000).hex(), h)
+
+
+def dumps(x):
+    return json.dumps(x, ensure_ascii=False)
