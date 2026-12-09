@@ -9,7 +9,7 @@ Veb-ilova Business Explorer o'rniga. Ma'lumotlarni genfin'dan o'qiydi va nakladn
 2. Serverga root bo'lib kiring (SSH yoki InterServer'dagi **Setup VNC / View Desktop**) va bajaring:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Yusupov-nocode/Genfin-bot/main/deploy/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/Yusupov-nocode/Genfin-ombor/main/deploy/install.sh -o install.sh
 bash install.sh ombor.domen.uz
 ```
 

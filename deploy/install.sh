@@ -4,7 +4,7 @@
 set -euo pipefail
 
 DOMAIN="${1:-}"
-REPO="${OMBOR_REPO:-https://github.com/Yusupov-nocode/Genfin-bot.git}"
+REPO="${OMBOR_REPO:-https://github.com/Yusupov-nocode/Genfin-ombor.git}"
 BRANCH="${OMBOR_BRANCH:-main}"
 APP=/opt/ombor
 ENVF=/etc/ombor.env
