@@ -262,11 +262,11 @@ async def create_nakl(request: Request, u=Depends(current_user)):
             db.set_settings({"nakl_counter": no})
         raise
     total = sum(fnum(l["qty"]) * fnum(l["price"]) for l in lines)
-    nid = db.ex("""INSERT INTO nakls(no,date,kind,client_id,client_name,obligation_id,total,currency,project,manager,picker,engineer,calc_id,comment,created_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+    nid = db.ex("""INSERT INTO nakls(no,date,kind,client_id,client_name,obligation_id,total,currency,project,manager,picker,engineer,calc_id,comment,created_by,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (no, payload["date"], kind, b["client_id"], b.get("client_name", ""), (ob or {}).get("id"), total, "USD",
                  b.get("project", ""), b.get("manager", ""), b.get("picker", ""), b.get("engineer", ""), b.get("calc_id"),
-                 b.get("comment", ""), u["name"]))
+                 b.get("comment", ""), u["name"], datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     for l in lines:
         g = inv.get(l.get("inventory_id")) or {}
         db.ex("INSERT INTO nakl_lines(nakl_id,inventory_id,name,qty,price,cost) VALUES(?,?,?,?,?,?)",

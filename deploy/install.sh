@@ -62,6 +62,7 @@ After=network-online.target
 User=ombor
 WorkingDirectory=$APP
 EnvironmentFile=$ENVF
+Environment=TZ=Asia/Tashkent
 ExecStart=$APP/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers
 Restart=always
 RestartSec=3
