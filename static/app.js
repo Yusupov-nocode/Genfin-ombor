@@ -135,7 +135,7 @@ function renderShortFoot() {
 
 /* ============ o'ng panel: sarlavha ============ */
 function renderHead() {
-  if (S.view === 'kpi' || S.view === 'rep' || S.view === 'set') { $('naklhead').innerHTML = ''; return; }
+  if (S.view !== 'nakl') { $('naklhead').innerHTML = ''; return; }
   const d = draft();
   if (!d) { $('naklhead').innerHTML = '<div class="cname">Выберите контрагента</div>'; return; }
   const projs = S.projects.filter((p) => !p.client_id || p.client_id === S.client).map((p) => p.name);
@@ -288,7 +288,8 @@ async function loadHist() {
 function viewHist() {
   const H = S.hist;
   if (H.for !== S.client) { loadHist(); return; }
-  $('view').innerHTML = `<div class="bar"><b>История покупок: ${esc(clientName(S.client))}</b>
+  $('view').innerHTML = `<div class="bar"><b>История покупок:</b>
+    <select data-ch="hclient" aria-label="Контрагент" style="min-width:220px">${S.clients.map((c) => `<option value="${c.id}"${c.id === S.client ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
     <label>Период: <select data-ch="hper">${[['all', 'Все время'], ['year', 'Этот год'], ['3m', 'Последние 3 месяца'], ['month', 'Этот месяц']].map(([k, v]) => `<option value="${k}"${H.period === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <input type="search" data-in="hq" value="${esc(H.q)}" placeholder="🔍 Товар…" style="width:170px" aria-label="Поиск по истории"><button class="btn" data-act="hreload">⟳</button></div>
     <div class="tbl" style="border:0" id="htbl"></div><div class="totals" id="hfoot"></div>`;
@@ -424,7 +425,7 @@ function renderTabs() {
   $('tabs').innerHTML = T.map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-act="tab" data-v="${k}">${n}</button>`).join('');
 }
 function renderAll() {
-  $('left').classList.toggle('hide', S.view === 'kpi');
+  $('left').classList.toggle('hide', S.view !== 'nakl');
   renderClients(); renderTree(); renderShort(); renderHead(); renderView(); renderTabs();
 }
 
@@ -562,6 +563,7 @@ document.addEventListener('change', async (e) => {
   else if (k === 'keng') { S.kpi.engineer = el.value; viewKpi(); }
   else if (k === 'kmonth') { S.kpi.month = el.value; loadCalcs(); }
   else if (k === 'kstatus') { const f = S.kpi.form; try { await api('PATCH', '/api/calcs/' + f.id, { status: el.value }); f.status = el.value; await loadCalcs(); } catch (er) { toast(er.message, true); } }
+  else if (k === 'hclient') { S.client = +el.value; loadHist(); loadBalance(); }
   else if (k === 'hper') { S.hist.period = el.value; renderHistTable(); }
   else if (k === 'rday') { S.rep.day = el.value; loadRep(); }
   else if (k === 'rmonth') { S.rep.month = el.value; loadRep(); }
