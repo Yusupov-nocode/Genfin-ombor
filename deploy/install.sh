@@ -41,7 +41,7 @@ chown -R ombor:ombor "$APP"
 echo "== 4/6 Sozlamalar fayli"
 NEWPASS=""
 if [ ! -f "$ENVF" ]; then
-  NEWPASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12)"
+  NEWPASS="$(python3 -c 'import secrets,string; a=string.ascii_letters+string.digits; print("".join(secrets.choice(a) for _ in range(14)))')"
   cat > "$ENVF" <<EOT
 OMBOR_DB=$APP/data/ombor.db
 ADMIN_USER=admin
