@@ -145,8 +145,6 @@ function renderHead() {
     <div class="col">
       <div class="kind" role="group" aria-label="Тип накладной"><button class="${d.kind === 'sale' ? 'on' : ''}" data-act="kind" data-k="sale">Продажа (мы передали)</button><button class="${d.kind === 'purchase' ? 'on' : ''}" data-act="kind" data-k="purchase">Приход (нам передали)</button></div>
       <label>Проект: <select data-ch="d" data-f="project">${opts(projs, d.project, '— без проекта —')}<option value="__new">+ Новый проект…</option></select></label>
-      <label>Расчётчик: <select data-ch="d" data-f="engineer">${opts(staffOf('engineer'), d.engineer, '— без расчёта —')}</select></label>
-      ${d.calc_id ? `<span>по расчёту <b>${esc(d.calc_no || '')}</b></span>` : ''}
     </div>
     <div class="col">
       <label>Менеджер: <select data-ch="d" data-f="manager">${opts(staffOf('manager'), d.manager, '— выберите —')}</select></label>
@@ -388,13 +386,10 @@ function viewSet() {
     ${(S.set.users || []).map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td>${{ admin: 'Администратор', manager: 'Менеджер', engineer: 'Расчётчик' }[u.role]}</td><td class="c">${u.can_edit_price ? '✓' : ''}</td><td class="c">${u.can_reports ? '✓' : ''}</td><td class="c">${u.active ? '✓' : '—'}</td><td class="c"><button class="btn" style="padding:0 6px" data-act="uedit" data-id="${u.id}">Изменить</button></td></tr>`).join('')}
     </tbody></table><div style="padding:4px 8px"><button class="btn" data-act="uedit" data-id="">+ Добавить пользователя</button></div></section>
   <section><h3>Справочники</h3><div class="row">
-    ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}${staffBox('engineer', 'Расчётчики')}${staffBox('supplier', 'Поставщики')}
+    ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}${staffBox('supplier', 'Поставщики')}
     <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => `<span class="chip">${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
   </div></section>
-  <section><h3>KPI расчётчика</h3><div class="row">
-    <span>Процент KPI</span><span><input type="text" data-s="kpi_percent" value="${v('kpi_percent')}" style="width:60px"> % от суммы расчёта</span>
-    <span></span><label><input type="checkbox" data-s="kpi_only_sold" ${ck('kpi_only_sold')}> Только если расчёт продан</label></div>
-    <h3>Печать накладной</h3><div class="row">
+  <section><h3>Печать накладной</h3><div class="row">
     <span>Название фирмы</span><input type="text" data-s="firm_name" value="${v('firm_name')}">
     <span>Телефон</span><input type="text" data-s="firm_phone" value="${v('firm_phone')}">
     <span>Формат</span><select data-s="print_format">${opts(['A4', 'A5', 'Чек 80 мм'], s.print_format)}</select>
@@ -412,7 +407,7 @@ function userModal(id) {
   <div class="row"><span>Логин</span><input id="u_login" value="${esc(u.username)}" ${id ? 'disabled' : ''}></div>
   <div class="row"><span>Имя</span><input id="u_name" value="${esc(u.name)}"></div>
   <div class="row"><span>${id ? 'Новый пароль' : 'Пароль'}</span><input id="u_pw" type="password" placeholder="${id ? 'оставьте пустым — без изменений' : 'не короче 6 символов'}"></div>
-  <div class="row"><span>Роль</span><select id="u_role">${[['manager', 'Менеджер'], ['engineer', 'Расчётчик'], ['admin', 'Администратор']].map(([k, v]) => `<option value="${k}"${u.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div class="row"><span>Роль</span><select id="u_role">${[['manager', 'Менеджер'], ['admin', 'Администратор']].map(([k, v]) => `<option value="${k}"${u.role === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
   <div class="row"><span></span><label><input type="checkbox" id="u_price" ${u.can_edit_price ? 'checked' : ''}> Может менять цену</label></div>
   <div class="row"><span></span><label><input type="checkbox" id="u_rep" ${u.can_reports ? 'checked' : ''}> Видит отчёты</label></div>
   ${id ? `<div class="row"><span></span><label><input type="checkbox" id="u_act" ${u.active ? 'checked' : ''}> Активен</label></div>` : ''}
@@ -421,7 +416,7 @@ function userModal(id) {
 
 /* ============ yorliqlar ============ */
 function renderTabs() {
-  const T = [['nakl', 'НАКЛАДНЫЕ'], ['kpi', 'РАСЧЁТЫ (KPI)'], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ['set', '⚙ НАСТРОЙКИ']];
+  const T = [['nakl', 'НАКЛАДНЫЕ'], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ['set', '⚙ НАСТРОЙКИ']];
   $('tabs').innerHTML = T.map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-act="tab" data-v="${k}">${n}</button>`).join('');
 }
 function renderAll() {
