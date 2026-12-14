@@ -115,7 +115,7 @@ function shortRows() {
 }
 function renderShort() {
   const rows = shortRows();
-  const sup = staffOf('supplier');
+  const sup = S.clients.filter((c) => c.type === 'supplier').map((c) => c.name);
   $('short').innerHTML = `<table class="g"><thead><tr><th style="width:34%">Наименование</th><th class="r" style="width:9%">Есть</th><th class="r" style="width:10%">Не хватает</th><th style="width:22%">У кого берём</th><th class="r" style="width:12%">Цена, $</th><th class="r" style="width:13%">Сумма, $</th></tr></thead><tbody>` +
     (rows.length ? rows.map((x) => {
       const b = S.buy[x.l.inventory_id] || {};
@@ -386,7 +386,7 @@ function viewSet() {
     ${(S.set.users || []).map((u) => `<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td><td>${{ admin: 'Администратор', manager: 'Менеджер', engineer: 'Расчётчик' }[u.role]}</td><td class="c">${u.can_edit_price ? '✓' : ''}</td><td class="c">${u.can_reports ? '✓' : ''}</td><td class="c">${u.active ? '✓' : '—'}</td><td class="c"><button class="btn" style="padding:0 6px" data-act="uedit" data-id="${u.id}">Изменить</button></td></tr>`).join('')}
     </tbody></table><div style="padding:4px 8px"><button class="btn" data-act="uedit" data-id="">+ Добавить пользователя</button></div></section>
   <section><h3>Справочники</h3><div class="row">
-    ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}${staffBox('supplier', 'Поставщики')}
+    ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}
     <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => `<span class="chip">${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
   </div></section>
   <section><h3>Печать накладной</h3><div class="row">
