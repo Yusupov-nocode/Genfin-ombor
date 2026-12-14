@@ -3,31 +3,21 @@ import os
 import secrets
 from datetime import date, datetime
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db
-from .genfin import Genfin, GenfinError
+from .core import balance_usd, fnum, get_rate, gf, history_rows, norm_phone, to_usd
+from .genfin import GenfinError
+from .pdf import nakl_pdf
+from .tgbot import bot, unlink
 
 STATIC = os.path.join(os.path.dirname(__file__), "..", "static")
 COOKIE = "ombor_session"
 
 app = FastAPI(title="Ombor", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
-
-_gf = None
-
-
-def gf() -> Genfin:
-    global _gf
-    s = db.get_settings()
-    key = s.get("api_key") or os.environ.get("GENFIN_API_KEY", "")
-    url = s.get("api_url") or os.environ.get("GENFIN_API_URL", "https://genfin.upgrow.uz/api")
-    if _gf is None or _gf.api_key != key or _gf.base_url != url.rstrip("/"):
-        _gf = Genfin(url, key)
-    return _gf
-
 
 @app.exception_handler(GenfinError)
 async def _gf_err(_, e: GenfinError):
@@ -47,6 +37,16 @@ def _startup():
               (user, "Администратор", db.hash_password(pw), "admin"))
         if not os.environ.get("ADMIN_PASSWORD"):
             print(f"*** Admin yaratildi: login={user} parol={pw}", flush=True)
+
+
+@app.on_event("startup")
+async def _bot_start():
+    await bot.reload()
+
+
+@app.on_event("shutdown")
+async def _bot_stop():
+    await bot.stop()
 
 
 # ---------- avtorizatsiya ----------
@@ -86,28 +86,11 @@ def logout(request: Request, response: Response):
 
 
 # ---------- yordamchilar ----------
-def fnum(x, d=0.0):
-    try:
-        return float(str(x).replace(" ", "").replace(",", "."))
-    except (TypeError, ValueError):
-        return d
+SECRETS = ("api_key", "tg_token")
 
 
-async def get_rate():
-    s = db.get_settings()
-    if s.get("rate_mode") == "auto":
-        try:
-            r = await gf().usd_rate()
-            if r > 0:
-                return r
-        except Exception:
-            pass
-    return fnum(s.get("rate_manual"), 12950) or 12950
-
-
-def to_usd(amount, currency, rate):
-    amount = fnum(amount)
-    return amount if (currency or "USD") == "USD" else amount / rate
+def mask(v):
+    return (v[:8] + "…" + v[-4:]) if v else ""
 
 
 async def direction_id():
@@ -161,7 +144,8 @@ def print_page(nakl_id: int, u=Depends(current_user)):
 @app.get("/api/bootstrap")
 async def bootstrap(u=Depends(current_user)):
     s = db.get_settings()
-    s.pop("api_key", None)
+    for k in SECRETS:
+        s.pop(k, None)
     staff = db.q("SELECT id,kind,name FROM staff WHERE active=1 ORDER BY name")
     return {
         "me": u, "settings": s, "rate": await get_rate(), "demo": gf().demo,
@@ -172,8 +156,39 @@ async def bootstrap(u=Depends(current_user)):
 @app.get("/api/counterparties")
 async def counterparties(force: int = 0, u=Depends(current_user)):
     rows = await gf().counterparties(bool(force))
-    return [{"id": c["id"], "name": c.get("name", ""), "type": c.get("counterparty_type"), "phone": c.get("phone") or ""}
+    tg = {r["counterparty_id"] for r in db.q("SELECT counterparty_id FROM tg_users WHERE counterparty_id IS NOT NULL")}
+    return [{"id": c["id"], "name": c.get("name", ""), "type": c.get("counterparty_type"), "phone": c.get("phone") or "",
+             "tg": c["id"] in tg}
             for c in sorted(rows, key=lambda c: c.get("name", "").lower())]
+
+
+@app.put("/api/counterparties/{cp_id}/phone")
+async def set_phone(cp_id: int, request: Request, u=Depends(current_user)):
+    """Kontragent telefonini genfin'da o'zgartirish. Bitta raqam faqat bitta kontragentda bo'lishi mumkin."""
+    b = await request.json()
+    raw = (b.get("phone") or "").strip()
+    phone = norm_phone(raw)
+    if raw and not phone:
+        raise HTTPException(400, "Неверный номер телефона")
+    rows = await gf().counterparties(True)
+    cp = next((c for c in rows if c["id"] == cp_id), None)
+    if not cp:
+        raise HTTPException(404, "Контрагент не найден")
+    if phone:
+        other = next((c for c in rows if c["id"] != cp_id and norm_phone(c.get("phone")) == phone), None)
+        if other:
+            raise HTTPException(400, f"Этот номер уже указан у контрагента «{other.get('name', '')}»")
+    await gf().update_counterparty(cp_id, {"phone": phone})
+    link = db.q1("SELECT * FROM tg_users WHERE counterparty_id=?", (cp_id,))
+    if link and link.get("phone") != phone:
+        unlink(link["tg_user_id"])  # raqam o'zgardi: eski Telegram akkaunt endi bu mijoz ma'lumotlarini ko'rmasin
+        if bot.status == "ok":
+            try:
+                from .tgbot import tr
+                await bot.send(link["chat_id"], tr(link.get("lang"), "unlinked"), reply_markup={"remove_keyboard": True})
+            except Exception:
+                pass
+    return {"phone": phone, "tg": bool(link and link.get("phone") == phone)}
 
 
 @app.get("/api/goods")
@@ -184,41 +199,17 @@ async def goods_api(force: int = 0, u=Depends(current_user)):
 @app.get("/api/balance/{cp_id}")
 async def balance(cp_id: int, u=Depends(current_user)):
     """Musbat = kontragent bizdan qarz, manfiy = biz undan qarz (USD)."""
-    rate = await get_rate()
-    cur = db.get_settings().get("debt_currency", "USD")
-    d = await gf().debts()
-    val = 0.0
-    for r in d.get("receivables", []):
-        if r.get("counterparty_id") == cp_id:
-            val += fnum(r.get("amount"))
-    for r in d.get("payables", []):
-        if r.get("counterparty_id") == cp_id:
-            val -= fnum(r.get("amount"))
-    return {"usd": round(to_usd(val, cur, rate), 2), "raw": val, "currency": cur, "rate": rate}
+    return {"usd": await balance_usd(cp_id), "rate": await get_rate()}
 
 
 @app.get("/api/history/{cp_id}")
 async def history(cp_id: int, u=Depends(current_user)):
-    rate = await get_rate()
-    rows = []
-    for o in await gf().obligations(counterparty=cp_id, max_pages=10):
-        cur = o.get("currency") or "UZS"
-        sign = 1 if o.get("transfer") == "we_gave" else -1
-        desc = o.get("description") or ""
-        items = o.get("items") or []
-        if not items:
-            rows.append({"date": o.get("date"), "doc": desc[:40], "name": "(без товаров)", "qty": 0, "price": 0,
-                         "sum": sign * to_usd(o.get("amount"), cur, rate), "transfer": o.get("transfer"), "oid": o["id"]})
-        for it in items:
-            q_, p_ = fnum(it.get("quantity")), to_usd(it.get("price"), cur, rate)
-            rows.append({"date": o.get("date"), "doc": desc[:40], "name": it.get("name") or "", "qty": q_, "price": p_,
-                         "sum": sign * q_ * p_, "transfer": o.get("transfer"), "oid": o["id"]})
-    return rows
+    return await history_rows(cp_id)
 
 
 # ---------- nakladnoy ----------
 @app.post("/api/nakl")
-async def create_nakl(request: Request, u=Depends(current_user)):
+async def create_nakl(request: Request, bg: BackgroundTasks, u=Depends(current_user)):
     b = await request.json()
     kind = b.get("kind", "sale")
     lines = [l for l in b.get("lines", []) if fnum(l.get("qty")) > 0]
@@ -275,7 +266,11 @@ async def create_nakl(request: Request, u=Depends(current_user)):
         db.ex("UPDATE calcs SET status='sold', nakl_no=? WHERE id=?", (no, b["calc_id"]))
     if b.get("project") and not db.q1("SELECT 1 FROM projects WHERE name=? AND active=1", (b["project"],)):
         db.ex("INSERT INTO projects(name,client_id) VALUES(?,?)", (b["project"], b["client_id"]))
-    return {"id": nid, "no": no, "obligation_id": (ob or {}).get("id"), "total": total}
+    tg = "none"
+    if kind == "sale" and db.q1("SELECT 1 FROM tg_users WHERE counterparty_id=?", (b["client_id"],)):
+        tg = "sending" if bot.status == "ok" else "bot_off"
+        bg.add_task(bot.send_nakl, nid)   # javobni kutib o'tirmaymiz: PDF va Telegram fon rejimida
+    return {"id": nid, "no": no, "obligation_id": (ob or {}).get("id"), "total": total, "tg": tg}
 
 
 @app.get("/api/nakl/{nid}")
@@ -286,6 +281,20 @@ def get_nakl(nid: int, u=Depends(current_user)):
     n["lines"] = db.q("SELECT name,qty,price FROM nakl_lines WHERE nakl_id=?", (nid,))
     n["settings"] = {k: v for k, v in db.get_settings().items() if k.startswith(("firm_", "print_"))}
     return n
+
+
+@app.get("/api/nakl/{nid}/pdf")
+async def nakl_pdf_api(nid: int, u=Depends(current_user)):
+    n = db.q1("SELECT * FROM nakls WHERE id=?", (nid,))
+    if not n:
+        raise HTTPException(404, "Не найдено")
+    lines = db.q("SELECT name,qty,price FROM nakl_lines WHERE nakl_id=?", (nid,))
+    try:
+        bal = await balance_usd(n["client_id"])
+    except Exception:
+        bal = None
+    pdf = nakl_pdf(n, lines, db.get_settings(), bal)
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="Nakladnoy_{n["no"]}.pdf"'})
 
 
 @app.get("/api/nakls")
@@ -378,16 +387,19 @@ def purchase_list(u=Depends(current_user)):
 
 
 # ---------- sozlamalar ----------
-EDITABLE = set(db.DEFAULTS) - {"nakl_counter", "calc_counter"} | {"api_url", "api_key"}
+EDITABLE = set(db.DEFAULTS) - {"nakl_counter", "calc_counter"} | {"api_url", "api_key", "tg_token"}
 
 
 @app.get("/api/settings")
 async def get_settings(u=Depends(admin_user)):
     s = db.get_settings()
-    key = s.get("api_key") or os.environ.get("GENFIN_API_KEY", "")
-    s["api_key"] = (key[:8] + "…" + key[-4:]) if key else ""
+    s["api_key"] = mask(s.get("api_key") or os.environ.get("GENFIN_API_KEY", ""))
+    s["tg_token"] = mask(s.get("tg_token") or "")
     s["api_url"] = s.get("api_url") or os.environ.get("GENFIN_API_URL", "https://genfin.upgrow.uz/api")
-    return {"settings": s, "users": db.q("SELECT id,username,name,role,can_edit_price,can_reports,active FROM users ORDER BY id"),
+    return {"settings": s, "tg": bot.info(),
+            "tg_users": db.q("SELECT tg_user_id,tg_name,lang,counterparty_id,cp_name,phone,linked_at FROM tg_users "
+                             "WHERE counterparty_id IS NOT NULL ORDER BY cp_name"),
+            "users": db.q("SELECT id,username,name,role,can_edit_price,can_reports,active FROM users ORDER BY id"),
             "staff": db.q("SELECT * FROM staff WHERE active=1 ORDER BY kind,name"),
             "projects": db.q("SELECT * FROM projects WHERE active=1 ORDER BY name")}
 
@@ -396,9 +408,34 @@ async def get_settings(u=Depends(admin_user)):
 async def put_settings(request: Request, u=Depends(admin_user)):
     b = await request.json()
     vals = {k: v for k, v in b.items() if k in EDITABLE}
-    if "api_key" in vals and ("…" in vals["api_key"] or not vals["api_key"].strip()):
+    for k in SECRETS:   # yashirilgan (…) qiymat qaytib kelsa, eskisi qoladi
+        if k in vals and "…" in vals[k]:
+            vals.pop(k)
+    if "api_key" in vals and not vals["api_key"].strip():
         vals.pop("api_key")
+    if "tg_token" in vals:
+        vals["tg_token"] = vals["tg_token"].strip()
     db.set_settings(vals)
+    await bot.reload()
+    return {"ok": True}
+
+
+@app.get("/api/tg")
+async def tg_info(u=Depends(admin_user)):
+    return bot.info()
+
+
+@app.delete("/api/tg/users/{tg_user_id}")
+async def tg_unlink(tg_user_id: int, u=Depends(admin_user)):
+    link = db.q1("SELECT * FROM tg_users WHERE tg_user_id=?", (tg_user_id,))
+    if link and link.get("counterparty_id"):
+        unlink(tg_user_id)
+        if bot.status == "ok":
+            try:
+                from .tgbot import tr
+                await bot.send(link["chat_id"], tr(link.get("lang"), "unlinked"), reply_markup={"remove_keyboard": True})
+            except Exception:
+                pass
     return {"ok": True}
 
 

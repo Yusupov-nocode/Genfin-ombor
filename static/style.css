@@ -94,3 +94,8 @@ table.g.auto td{max-width:none}
 .modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
 .demo{background:#FFF4CC;color:#7A4B00;padding:2px 8px;border:1px solid #E0C060}
 @media print{.noprint{display:none!important}}
+.cname{display:flex;align-items:center;gap:14px}
+.cphone{font-weight:400;font-size:12px;display:inline-flex;align-items:center;gap:4px}
+.btn.ed{padding:0 6px;line-height:16px}
+.tgb{font-weight:400;font-size:11px;color:#FFF;background:#229ED9;border-radius:9px;padding:1px 8px}
+.tgm{color:#229ED9}.rowbtn.sel .tgm{color:#FFF}

@@ -91,7 +91,7 @@ function renderTop() {
 function renderClients() {
   const q = S.q.trim().toLowerCase();
   const list = S.clients.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.phone || '').includes(q));
-  $('clients').innerHTML = list.map((c) => `<button type="button" class="rowbtn cli${c.id === S.client ? ' sel' : ''}" data-act="client" data-id="${c.id}" title="${esc(c.phone)}">${esc(c.name)}${S.drafts[c.id] && S.drafts[c.id].lines.length ? ' •' : ''}</button>`).join('')
+  $('clients').innerHTML = list.map((c) => `<button type="button" class="rowbtn cli${c.id === S.client ? ' sel' : ''}" data-act="client" data-id="${c.id}" title="${esc(c.phone)}${c.tg ? ' · Telegram' : ''}">${esc(c.name)}${c.tg ? ' <span class="tgm" aria-label="Telegram">✈</span>' : ''}${S.drafts[c.id] && S.drafts[c.id].lines.length ? ' •' : ''}</button>`).join('')
     || '<div class="empty">Нет контрагентов</div>';
 }
 function renderTree() {
@@ -140,7 +140,10 @@ function renderHead() {
   if (!d) { $('naklhead').innerHTML = '<div class="cname">Выберите контрагента</div>'; return; }
   const projs = S.projects.filter((p) => !p.client_id || p.client_id === S.client).map((p) => p.name);
   if (d.project && !projs.includes(d.project)) projs.unshift(d.project);
-  $('naklhead').innerHTML = `<div class="cname">${esc(clientName(S.client))}</div>
+  const cl = S.clients.find((c) => c.id === S.client) || {};
+  $('naklhead').innerHTML = `<div class="cname">${esc(cl.name || '')}
+    <span class="cphone">📞 ${cl.phone ? esc(cl.phone) : '<span style="color:#999">нет телефона</span>'} <button class="btn ed" data-act="phone" title="Изменить телефон (сохраняется в genfin)">✎</button></span>
+    ${cl.tg ? '<span class="tgb" title="Клиент подключён к Telegram-боту: накладные приходят ему в Telegram">✈ Telegram</span>' : ''}</div>
   <div class="head">
     <div class="col">
       <div class="kind" role="group" aria-label="Тип накладной"><button class="${d.kind === 'sale' ? 'on' : ''}" data-act="kind" data-k="sale">Продажа (мы передали)</button><button class="${d.kind === 'purchase' ? 'on' : ''}" data-act="kind" data-k="purchase">Приход (нам передали)</button></div>
@@ -389,6 +392,13 @@ function viewSet() {
     ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}
     <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => `<span class="chip">${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
   </div></section>
+  <section class="full"><h3>Telegram-бот для клиентов</h3><div class="row">
+    <span>Токен бота</span><input type="password" data-s="tg_token" value="${v('tg_token')}" placeholder="получите у @BotFather и вставьте сюда" autocomplete="off">
+    <span>Статус</span><span>${tgStatus(S.set.tg || {})}</span>
+    <span></span><span style="color:#666">Клиент открывает бота, выбирает язык и отправляет свой номер. Если номер совпадает с телефоном контрагента в genfin — он подключается и получает накладные (PDF) в Telegram, видит свой долг и покупки.</span></div>
+    <table class="g auto"><thead><tr><th>Контрагент</th><th>Телефон</th><th>Имя в Telegram</th><th>Язык</th><th>Подключён</th><th></th></tr></thead><tbody>
+    ${(S.set.tg_users || []).map((t) => `<tr><td>${esc(t.cp_name)}</td><td>${esc(t.phone)}</td><td>${esc(t.tg_name)}</td><td>${t.lang === 'ru' ? 'Русский' : 'O‘zbekcha'}</td><td>${esc(t.linked_at || '')}</td><td class="c"><button class="btn" style="padding:0 6px" data-act="tgun" data-id="${t.tg_user_id}" data-n="${esc(t.cp_name)}">Отключить</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Пока никто не подключился</td></tr>'}
+    </tbody></table></section>
   <section><h3>Печать накладной</h3><div class="row">
     <span>Название фирмы</span><input type="text" data-s="firm_name" value="${v('firm_name')}">
     <span>Телефон</span><input type="text" data-s="firm_phone" value="${v('firm_phone')}">
@@ -400,6 +410,20 @@ function viewSet() {
   ${pw}
   <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn" data-act="sreset">Отмена</button><button class="btn pri" data-act="ssave">Сохранить</button></div>
   </div>`;
+}
+function tgStatus(t) {
+  if (t.status === 'ok') return `<span class="ok">✓ работает</span> · <a href="https://t.me/${esc(t.username)}" target="_blank" rel="noopener">t.me/${esc(t.username)}</a>`;
+  if (t.status === 'starting') return '<span class="warn">запускается… (обновите через несколько секунд)</span>';
+  if (t.status === 'error') return `<span class="bad">✗ ${esc(t.error || 'ошибка')}</span>`;
+  return '<span style="color:#888">выключен (токен не задан)</span>';
+}
+function phoneModal() {
+  const cl = S.clients.find((c) => c.id === S.client); if (!cl) return;
+  modal(`<h3>Телефон: ${esc(cl.name)}</h3>
+  <div class="row"><span>Телефон</span><input id="ph_val" value="${esc(cl.phone)}" placeholder="+998 90 123 45 67" inputmode="tel"></div>
+  <div style="color:#666;margin:4px 0 8px">Номер сохраняется в genfin. Один номер — только у одного контрагента. По этому номеру клиент подключается к Telegram-боту.</div>
+  <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="phsave">Сохранить</button></div>`);
+  setTimeout(() => $('ph_val') && $('ph_val').focus(), 0);
 }
 function userModal(id) {
   const u = id ? S.set.users.find((x) => x.id === +id) : { username: '', name: '', role: 'manager', can_edit_price: 1, can_reports: 0, active: 1 };
@@ -445,7 +469,8 @@ async function postNakl() {
   const btn = document.querySelector('[data-act="post"]'); if (btn) btn.disabled = true;
   try {
     const r = await api('POST', '/api/nakl', { ...d, client_id: S.client, client_name: clientName(S.client), lines: d.lines.map((l) => ({ inventory_id: l.inventory_id, name: l.name, qty: num(l.qty), price: num(l.price) })) });
-    S.lastNakl = r; toast(`Накладная № ${r.no} проведена в genfin (${fmt(r.total)} $)`);
+    const tgMsg = { sending: ' · PDF отправляется клиенту в Telegram', bot_off: ' · Telegram-бот не работает, PDF не отправлен' }[r.tg] || '';
+    S.lastNakl = r; toast(`Накладная № ${r.no} проведена в genfin (${fmt(r.total)} $)${tgMsg}`);
     delete S.drafts[S.client]; saveDrafts(); delete S.bal[S.client]; S.hist.for = null;
     S.goods = await api('GET', '/api/goods?force=1');
     renderAll(); loadBalance(true);
@@ -506,6 +531,19 @@ const ACT = {
   sdel: async (el) => { if (!confirm('Удалить из списка?')) return; await api('DELETE', '/api/staff/' + el.dataset.id); await refreshStaff(); },
   pdel: async (el) => { if (!confirm('Удалить проект из списка?')) return; await api('DELETE', '/api/projects/' + el.dataset.id); await refreshStaff(); },
   uedit: (el) => userModal(el.dataset.id),
+  phone: () => phoneModal(),
+  phsave: async () => {
+    const id = S.client;
+    try {
+      const r = await api('PUT', `/api/counterparties/${id}/phone`, { phone: $('ph_val').value });
+      const cl = S.clients.find((c) => c.id === id); if (cl) { cl.phone = r.phone; cl.tg = r.tg; }
+      modal(''); toast('Телефон сохранён в genfin'); renderClients(); renderHead();
+    } catch (e) { toast(e.message, true); }
+  },
+  tgun: async (el) => {
+    if (!confirm(`Отключить «${el.dataset.n}» от Telegram-бота? Клиент перестанет получать накладные и видеть долг.`)) return;
+    try { await api('DELETE', '/api/tg/users/' + el.dataset.id); toast('Отключено'); S.set = null; viewSet(); loadData(true); } catch (e) { toast(e.message, true); }
+  },
   mclose: () => modal(''),
   usave: async (el) => {
     const id = el.dataset.id;

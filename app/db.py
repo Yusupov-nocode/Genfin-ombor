@@ -33,7 +33,13 @@ CREATE TABLE IF NOT EXISTS nakl_lines(id INTEGER PRIMARY KEY, nakl_id INTEGER, i
 CREATE TABLE IF NOT EXISTS purchase_reqs(
   id INTEGER PRIMARY KEY, date TEXT, inventory_id INTEGER, name TEXT, qty REAL, supplier TEXT, price REAL,
   client_name TEXT, status TEXT DEFAULT 'new', created_by TEXT);
+CREATE TABLE IF NOT EXISTS tg_users(
+  tg_user_id INTEGER PRIMARY KEY, chat_id INTEGER, tg_name TEXT, lang TEXT,
+  counterparty_id INTEGER UNIQUE, cp_name TEXT, phone TEXT, linked_at TEXT);
 """
+
+# Eski bazaga keyin qo'shilgan ustunlar: (jadval, ustun, turi)
+MIGRATIONS = [("nakls", "tg_status", "TEXT")]
 
 DEFAULTS = {
     "direction_name": "AURATON",
@@ -70,6 +76,10 @@ def db():
     if _conn is None:
         _conn = conn()
         _conn.executescript(SCHEMA)
+        for table, col, typ in MIGRATIONS:
+            cols = {r[1] for r in _conn.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                _conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
         for k, v in DEFAULTS.items():
             _conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
         _conn.commit()

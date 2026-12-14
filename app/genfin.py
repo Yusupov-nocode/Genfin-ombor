@@ -139,6 +139,11 @@ class Genfin:
         self.invalidate("inv", "debts")
         return res
 
+    async def update_counterparty(self, cp_id, data):
+        res = await self.request("PATCH", f"/counterparties/{cp_id}/", json=data)
+        self.invalidate("cp")
+        return res
+
     async def check(self):
         """Ulanishni tekshirish: kalit ishlaydimi, yozish huquqi bormi (faqat o'qib bilamiz)."""
         info = {"demo": self.demo, "ok": False}

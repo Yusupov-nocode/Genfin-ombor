@@ -63,7 +63,7 @@ def _debts():
     acc = {}
     for o in OBLIGATIONS:
         sign = 1 if o["transfer"] == "we_gave" else -1
-        acc[o["counterparty"]] = acc.get(o["counterparty"], 0) + sign * float(o["amount"]) * 12950
+        acc[o["counterparty"]] = acc.get(o["counterparty"], 0) + sign * float(o["amount"])
     rec = [{"counterparty_id": k, "name": "", "type": "client", "amount": v} for k, v in acc.items() if v > 0]
     pay = [{"counterparty_id": k, "name": "", "type": "supplier", "amount": -v} for k, v in acc.items() if v < 0]
     return {"summary": {}, "receivables": rec, "payables": pay}
@@ -98,6 +98,12 @@ def handle(method, path, params, body):
         o = dict(body, id=next(_ids), amount=f"{amount:.2f}", counterparty_name=cp["name"], direction_name="AURATON", is_planned=False)
         OBLIGATIONS.append(o)
         return o
+    if method == "PATCH" and p.startswith("/counterparties/"):
+        cp = next((c for c in COUNTERPARTIES if str(c["id"]) == p.strip("/").split("/")[1]), None)
+        if cp is None:
+            raise KeyError(f"demo: {p}")
+        cp.update({k: v for k, v in (body or {}).items() if k in ("phone", "name", "counterparty_type")})
+        return cp
     if method == "GET" and p.startswith("/counterparties/") and p.endswith("/balance/"):
         return {"balance": 0}
     raise KeyError(f"demo: {method} {p}")
