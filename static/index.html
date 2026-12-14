@@ -20,18 +20,21 @@
   <div class="main">
     <div class="left" id="left">
       <div class="top">
-        <div class="panel" style="width:240px">
+        <div class="panel" id="pcli" style="width:240px">
           <div class="phead"><div class="t">Контрагенты</div><div class="s"><input type="search" id="q" placeholder="🔍 Поиск…" aria-label="Поиск контрагента"></div></div>
           <div id="clients"></div>
         </div>
-        <div class="panel" style="flex:1;min-width:0">
+        <div class="split v" data-split="cli" title="Перетащите, чтобы изменить ширину (двойной клик — по умолчанию)"></div>
+        <div class="panel" style="flex:1 1 0;min-width:150px">
           <div class="phead"><div class="t">Товары и группы</div><div class="s"><input type="search" id="gq" placeholder="🔍 Поиск товара…" aria-label="Поиск товара"></div></div>
           <div id="tree"></div>
         </div>
       </div>
-      <div class="tbl" style="margin-top:4px" id="short"></div>
+      <div class="split h" data-split="top" title="Перетащите, чтобы изменить высоту (двойной клик — по умолчанию)"></div>
+      <div class="tbl" id="short"></div>
       <div class="foot" id="shortfoot" style="margin-bottom:4px"></div>
     </div>
+    <div class="split v" data-split="left" title="Перетащите, чтобы изменить ширину (двойной клик — по умолчанию)"></div>
     <div class="right">
       <div id="naklhead"></div>
       <div class="view" id="view"></div>

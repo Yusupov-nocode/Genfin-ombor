@@ -8,10 +8,14 @@ button{cursor:pointer}
 .titlebar .grow{flex:1}
 .ok{color:#0B6B2E;font-weight:700}.bad{color:#D00000;font-weight:700}.warn{color:#B45309;font-weight:700}
 .main{flex:1;min-height:0;display:flex;overflow:hidden}
-.left{flex:1 1 520px;min-width:0;min-height:0;display:flex;flex-direction:column;border-right:4px solid #F0F0F0}
-.left.hide{display:none}
-.top{flex:0 0 45%;min-height:0;display:flex;gap:4px}
-.panel{background:#CCCCF5;border:1px solid #9C9CC8;overflow:auto;min-height:0}
+.left{flex:1 1 520px;min-width:0;min-height:0;display:flex;flex-direction:column}
+.left.hide,.left.hide+.split{display:none}
+.split{flex:0 0 6px;background:#E2E2E2;position:relative;z-index:2}
+.split:hover,.split.drag{background:#0078D7}
+.split.v{cursor:col-resize}.split.h{cursor:row-resize}
+body.resizing{user-select:none}body.resizing.v{cursor:col-resize}body.resizing.h{cursor:row-resize}
+.top{flex:0 0 45%;min-height:60px;display:flex}
+.panel{flex-shrink:0;background:#CCCCF5;border:1px solid #9C9CC8;overflow:auto;min-height:0}
 .phead{position:sticky;top:0;z-index:1;background:#B4B4E6;border-bottom:1px solid #9C9CC8}
 .phead .t{padding:3px 8px;font-weight:700}
 .phead .s{padding:0 6px 4px}

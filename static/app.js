@@ -567,3 +567,30 @@ document.addEventListener('change', async (e) => {
 $('refresh').onclick = () => { S.bal = {}; S.hist.for = null; loadData(true); };
 $('logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
 boot().catch((e) => toast(e.message, true));
+
+/* ---------- oyna o'lchamlarini sudrab o'zgartirish ---------- */
+(function splitters() {
+  const KEY = 'ombor_layout';
+  let L = {}; try { L = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { L = {}; }
+  const els = { cli: $('pcli'), top: document.querySelector('.top'), left: $('left') };
+  const apply = () => {
+    els.cli.style.width = L.cli ? L.cli + 'px' : '240px';
+    els.top.style.flexBasis = L.top ? L.top + 'px' : '';
+    els.left.style.flex = L.left ? `0 0 ${L.left}px` : '';
+  };
+  apply();
+  document.querySelectorAll('.split').forEach((sp) => {
+    const k = sp.dataset.split; const horiz = sp.classList.contains('h');
+    sp.addEventListener('dblclick', () => { delete L[k]; localStorage.setItem(KEY, JSON.stringify(L)); apply(); });
+    sp.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault(); sp.setPointerCapture(ev.pointerId);
+      const el = els[k]; const start = horiz ? ev.clientY : ev.clientX;
+      const size0 = horiz ? el.getBoundingClientRect().height : el.getBoundingClientRect().width;
+      const box = el.parentElement.getBoundingClientRect(); const max = (horiz ? box.height : box.width) - 150;
+      sp.classList.add('drag'); document.body.classList.add('resizing', horiz ? 'h' : 'v');
+      const move = (e) => { L[k] = Math.round(Math.max(120, Math.min(max, size0 + (horiz ? e.clientY : e.clientX) - start))); apply(); };
+      const up = () => { sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); sp.classList.remove('drag'); document.body.classList.remove('resizing', 'h', 'v'); localStorage.setItem(KEY, JSON.stringify(L)); };
+      sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+    });
+  });
+})();
