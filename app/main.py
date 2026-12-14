@@ -7,9 +7,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, R
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db
-from . import core, flow
-from .core import balance_usd, direction_id, fnum, get_rate, gf, goods, history_rows, norm_phone
+from . import core, db, flow
+from .core import balance_usd, direction_id, get_rate, gf, goods, history_rows, norm_phone
 from .genfin import GenfinError
 from .pdf import nakl_pdf
 from .tgbot import bot, unlink, notify_unlinked
@@ -262,12 +261,6 @@ async def nakl_pdf_api(nid: int, u=Depends(current_user)):
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="Nakladnoy_{n["no"]}.pdf"'})
 
 
-@app.get("/api/nakls")
-def list_nakls(date_from: str = "", date_to: str = "", u=Depends(current_user)):
-    return db.q("SELECT * FROM nakls WHERE date>=? AND date<=? AND COALESCE(status,'done')='done' ORDER BY id DESC LIMIT 500",
-                (date_from or "0000", date_to or "9999"))
-
-
 # ---------- hisobotlar ----------
 @app.get("/api/reports")
 def reports(mode: str = "day", day: str = "", month: str = "", manager: str = "", u=Depends(current_user)):
@@ -287,53 +280,8 @@ def reports(mode: str = "day", day: str = "", month: str = "", manager: str = ""
     return rows
 
 
-# ---------- hisob-kitoblar (KPI) ----------
-@app.get("/api/calcs")
-def calcs(month: str = "", engineer: str = "", u=Depends(current_user)):
-    m = month or date.today().strftime("%Y-%m")
-    rows = db.q("SELECT * FROM calcs WHERE substr(date,1,7)=? ORDER BY id DESC", (m,))
-    if engineer:
-        rows = [r for r in rows if r["engineer"] == engineer]
-    for r in rows:
-        r["lines"] = db.q("SELECT inventory_id,name,qty,price FROM calc_lines WHERE calc_id=?", (r["id"],))
-    return rows
-
-
-@app.post("/api/calcs")
-async def save_calc(request: Request, u=Depends(current_user)):
-    b = await request.json()
-    lines = [l for l in b.get("lines", []) if fnum(l.get("qty")) > 0]
-    if not lines:
-        raise HTTPException(400, "Расчёт пустой")
-    total = sum(fnum(l["qty"]) * fnum(l["price"]) for l in lines)
-    if b.get("id"):
-        cid = int(b["id"])
-        db.ex("""UPDATE calcs SET engineer=?,client_id=?,client_name=?,project=?,system_type=?,area=?,comment=?,total=? WHERE id=?""",
-              (b.get("engineer", ""), b.get("client_id"), b.get("client_name", ""), b.get("project", ""), b.get("system_type", ""),
-               b.get("area", ""), b.get("comment", ""), total, cid))
-        db.ex("DELETE FROM calc_lines WHERE calc_id=?", (cid,))
-    else:
-        no = "Р-" + str(db.next_counter("calc_counter"))
-        cid = db.ex("""INSERT INTO calcs(no,date,engineer,client_id,client_name,project,system_type,area,comment,total,created_by)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                    (no, date.today().isoformat(), b.get("engineer", ""), b.get("client_id"), b.get("client_name", ""),
-                     b.get("project", ""), b.get("system_type", ""), b.get("area", ""), b.get("comment", ""), total, u["name"]))
-    for l in lines:
-        db.ex("INSERT INTO calc_lines(calc_id,inventory_id,name,qty,price) VALUES(?,?,?,?,?)",
-              (cid, l.get("inventory_id"), l["name"], fnum(l["qty"]), fnum(l["price"])))
-    return db.q1("SELECT * FROM calcs WHERE id=?", (cid,))
-
-
-@app.patch("/api/calcs/{cid}")
-async def calc_status(cid: int, request: Request, u=Depends(current_user)):
-    b = await request.json()
-    if b.get("status") in ("wait", "sold", "refused"):
-        db.ex("UPDATE calcs SET status=? WHERE id=?", (b["status"], cid))
-    return {"ok": True}
-
-
 # ---------- sozlamalar ----------
-EDITABLE = set(db.DEFAULTS) - {"nakl_counter", "calc_counter", "allow_negative"} | {"api_url", "api_key", "tg_token"}
+EDITABLE = set(db.DEFAULTS) - {"nakl_counter"} | {"api_url", "api_key", "tg_token"}
 
 
 @app.get("/api/settings")

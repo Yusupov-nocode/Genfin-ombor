@@ -1,7 +1,6 @@
 """genfin API bilan ishlash: o'qish, yozish, kesh va so'rovlar chegarasi (120/min)."""
 import asyncio
 import time
-from datetime import date
 
 import httpx
 
@@ -99,9 +98,6 @@ class Genfin:
     async def debts(self, force=False):
         return await self.cached("debts", 60, lambda: self.request("GET", "/reports/debts/"), force)
 
-    async def counterparty_balance(self, cp_id):
-        return await self.request("GET", f"/counterparties/{cp_id}/balance/")
-
     async def usd_rate(self):
         async def f():
             data = await self.request("GET", "/operations/exchange-rates/")
@@ -111,25 +107,18 @@ class Genfin:
             return 0.0
         return await self.cached("rate", 1800, f)
 
-    async def obligations(self, counterparty=None, direction=None, date_from=None, max_pages=20):
-        """Majburiyatlar, yangilari birinchi. date_from berilsa, undan eskilari kelganda to'xtaydi."""
+    async def obligations(self, counterparty=None, max_pages=20):
+        """Majburiyatlar, yangilari birinchi."""
         params = {"ordering": "-date", "page_size": 100}
         if counterparty:
             params["counterparty"] = counterparty
-        if direction:
-            params["direction"] = direction
         out, page = [], 1
         while page <= max_pages:
             params["page"] = page
             data = await self.request("GET", "/obligations/", params=params)
             rows = data.get("results", []) if isinstance(data, dict) else (data or [])
-            stop = False
-            for o in rows:
-                if date_from and str(o.get("date", "")) < date_from:
-                    stop = True
-                    break
-                out.append(o)
-            if stop or not (isinstance(data, dict) and data.get("next")):
+            out.extend(rows)
+            if not (isinstance(data, dict) and data.get("next")):
                 break
             page += 1
         return out
@@ -157,6 +146,3 @@ class Genfin:
             info["error"] = str(e)
         return info
 
-
-def today():
-    return date.today().isoformat()

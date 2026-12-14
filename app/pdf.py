@@ -40,7 +40,6 @@ def nakl_pdf(n: dict, lines: list, settings: dict, balance_usd=None) -> bytes:
     small = settings.get("print_format") in ("A5", "Чек 80 мм")
     fs = 9 if small else 10
     st = ParagraphStyle("t", fontName="Sans", fontSize=fs, leading=fs + 3)
-    st_b = ParagraphStyle("b", parent=st, fontName="Sans-Bold")
     st_r = ParagraphStyle("r", parent=st, alignment=TA_RIGHT)
     st_h1 = ParagraphStyle("h1", parent=st, fontName="Sans-Bold", fontSize=fs + 4, leading=fs + 8, spaceAfter=2)
     st_tot = ParagraphStyle("tot", parent=st_r, fontName="Sans-Bold", fontSize=fs + 2, leading=fs + 6)

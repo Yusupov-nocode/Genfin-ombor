@@ -104,6 +104,4 @@ def handle(method, path, params, body):
             raise KeyError(f"demo: {p}")
         cp.update({k: v for k, v in (body or {}).items() if k in ("phone", "name", "counterparty_type")})
         return cp
-    if method == "GET" and p.startswith("/counterparties/") and p.endswith("/balance/"):
-        return {"balance": 0}
     raise KeyError(f"demo: {method} {p}")

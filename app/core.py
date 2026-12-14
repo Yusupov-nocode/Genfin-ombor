@@ -147,9 +147,6 @@ async def goods(force=False):
 
 
 # ---------- xodimlar (menejer, komplektovshik) ----------
-STAFF_ROLE = {"manager": "Менеджер", "picker": "Комплектовщик"}
-
-
 def staff(sid):
     return db.q1("SELECT * FROM staff WHERE id=? AND active=1", (sid,)) if sid else None
 

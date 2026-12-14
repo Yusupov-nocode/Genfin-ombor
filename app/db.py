@@ -1,4 +1,4 @@
-"""Dasturning o'z ma'lumotlari (SQLite): foydalanuvchilar, xodimlar, sozlamalar, hisob-kitoblar, nakladnoylar jurnali."""
+"""Dasturning o'z ma'lumotlari (SQLite): foydalanuvchilar, xodimlar, sozlamalar, nakladnoylar, Telegram foydalanuvchilari."""
 import hashlib
 import json
 import os
@@ -20,19 +20,11 @@ CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, nam
 CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY, name TEXT NOT NULL, client_id INTEGER, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS groups(inventory_id INTEGER PRIMARY KEY, grp TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS calcs(
-  id INTEGER PRIMARY KEY, no TEXT, date TEXT, engineer TEXT, client_id INTEGER, client_name TEXT,
-  project TEXT, system_type TEXT, area TEXT, comment TEXT, total REAL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'wait', nakl_no TEXT, created_by TEXT);
-CREATE TABLE IF NOT EXISTS calc_lines(id INTEGER PRIMARY KEY, calc_id INTEGER, inventory_id INTEGER, name TEXT, qty REAL, price REAL);
 CREATE TABLE IF NOT EXISTS nakls(
   id INTEGER PRIMARY KEY, no TEXT, date TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, kind TEXT,
   client_id INTEGER, client_name TEXT, obligation_id INTEGER, total REAL, currency TEXT,
-  project TEXT, manager TEXT, picker TEXT, engineer TEXT, calc_id INTEGER, comment TEXT, created_by TEXT);
+  project TEXT, manager TEXT, picker TEXT, engineer TEXT, calc_id INTEGER, comment TEXT, created_by TEXT);  -- engineer, calc_id: eski, ishlatilmaydi
 CREATE TABLE IF NOT EXISTS nakl_lines(id INTEGER PRIMARY KEY, nakl_id INTEGER, inventory_id INTEGER, name TEXT, qty REAL, price REAL, cost REAL);
-CREATE TABLE IF NOT EXISTS purchase_reqs(
-  id INTEGER PRIMARY KEY, date TEXT, inventory_id INTEGER, name TEXT, qty REAL, supplier TEXT, price REAL,
-  client_name TEXT, status TEXT DEFAULT 'new', created_by TEXT);
 CREATE TABLE IF NOT EXISTS tg_users(
   tg_user_id INTEGER PRIMARY KEY, chat_id INTEGER, tg_name TEXT, lang TEXT,
   counterparty_id INTEGER UNIQUE, cp_name TEXT, phone TEXT, linked_at TEXT);
@@ -55,20 +47,15 @@ MIGRATIONS = [
 
 DEFAULTS = {
     "direction_name": "AURATON",
-    "kpi_percent": "3",
-    "kpi_only_sold": "1",
     "rate_mode": "auto",
     "rate_manual": "12950",
-    "uzs_round": "1",
     "debt_currency": "USD",
     "firm_name": "",
     "firm_phone": "",
     "print_format": "A4",
     "print_balance": "1",
     "min_stock": "5",
-    "allow_negative": "1",
     "nakl_counter": "1",
-    "calc_counter": "1",
 }
 
 
