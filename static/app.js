@@ -151,7 +151,7 @@ function renderHead() {
       <label>Комплектовщик: <select data-ch="d" data-f="picker">${opts(staffOf('picker'), d.picker, '— выберите —')}</select></label>
       <label>Комментарий: <input data-in="dcomment" value="${esc(d.comment)}" placeholder="в описание genfin"></label>
     </div>
-    <div class="col" style="align-items:center;min-width:170px">
+    <div class="col" style="align-items:center;min-width:130px">
       <span class="nno">Накладная (новая)</span><span>${today().split('-').reverse().join('.')}</span>
       ${S.lastNakl ? `<button class="btn" data-act="print" data-id="${S.lastNakl.id}">🖶 Печать № ${esc(S.lastNakl.no)}</button>` : ''}
     </div>
