@@ -35,7 +35,7 @@ function modal(html) { $('modal').innerHTML = html ? `<div class="modal"><div cl
 const S = {
   me: null, settings: {}, rate: 12950, demo: false, staff: [], projects: [],
   clients: [], goods: [], client: null, q: '', gq: '', openGrp: null,
-  drafts: {}, bal: {}, view: 'nakl', buy: {}, lastNakl: null,
+  drafts: {}, bal: {}, view: 'nakl', lastNakl: null, wait: null, waitN: 0,
   kpi: { month: today().slice(0, 7), engineer: '', list: [], form: null, kcq: null, kq: '' },
   hist: { rows: null, q: '', period: 'all', for: null },
   rep: { mode: 'day', day: today(), month: today().slice(0, 7), manager: '', rows: null },
@@ -43,16 +43,19 @@ const S = {
 };
 const staffOf = (k) => S.staff.filter((x) => x.kind === k).map((x) => x.name);
 const goodsById = () => Object.fromEntries(S.goods.map((g) => [g.id, g]));
+// omborda bo'sh qoldiq: genfin'dagi miqdor minus yig'ilayotgan nakladnoylarda band qilingani
+// (o'zgartirilayotgan nakladnoyning o'z bandi qaytarib qo'shiladi)
+const avail = (g, d = draft()) => g.qty - (g.res || 0) + ((d && d.own && d.own[g.id]) || 0);
 const clientName = (id) => (S.clients.find((c) => c.id === id) || {}).name || '';
 const draftKey = () => 'ombor_drafts_' + (S.me ? S.me.id : 0);
 function draft(id = S.client) {
   if (!id) return null;
-  if (!S.drafts[id]) S.drafts[id] = { kind: 'sale', lines: [], project: '', manager: S.me && S.me.role === 'manager' && staffOf('manager').includes(S.me.name) ? S.me.name : '', picker: '', engineer: '', calc_id: null, comment: '' };
+  if (!S.drafts[id]) S.drafts[id] = { kind: 'sale', lines: [], buys: {}, project: '', manager: S.me && S.me.role === 'manager' && staffOf('manager').includes(S.me.name) ? S.me.name : '', picker: '', engineer: '', calc_id: null, comment: '' };
   return S.drafts[id];
 }
 function saveDrafts() {
   const keep = {};
-  for (const [k, d] of Object.entries(S.drafts)) if (d.lines.length) keep[k] = d;
+  for (const [k, d] of Object.entries(S.drafts)) if (d.lines.length || d.edit_id) keep[k] = d;
   localStorage.setItem(draftKey(), JSON.stringify(keep));
 }
 const lineTotal = (d) => d.lines.reduce((a, l) => a + num(l.qty) * num(l.price), 0);
@@ -62,6 +65,7 @@ async function boot() {
   const b = await api('GET', '/api/bootstrap');
   Object.assign(S, { me: b.me, settings: b.settings, rate: b.rate, demo: b.demo, staff: b.staff, projects: b.projects });
   try { S.drafts = JSON.parse(localStorage.getItem(draftKey()) || '{}'); } catch { S.drafts = {}; }
+  for (const d of Object.values(S.drafts)) if (!d.buys) d.buys = {};
   $('me').textContent = S.me.name;
   renderTop();
   renderAll();
@@ -73,7 +77,7 @@ async function loadData(force) {
     const [c, g] = await Promise.all([api('GET', '/api/counterparties' + (force ? '?force=1' : '')), api('GET', '/api/goods' + (force ? '?force=1' : ''))]);
     S.clients = c; S.goods = g;
     if (!S.client && c.length) S.client = (Object.keys(S.drafts).map(Number).find((id) => c.some((x) => x.id === id))) || c[0].id;
-    renderTop(); renderAll(); loadBalance();
+    renderTop(); renderAll(); loadBalance(); loadWait();
   } catch (e) { $('conn').innerHTML = '<span class="bad">genfin: ошибка</span>'; toast(e.message, true); }
 }
 async function loadBalance(force) {
@@ -105,32 +109,32 @@ function renderTree() {
   $('tree').innerHTML = Object.entries(groups).map(([grp, items]) => {
     const open = q || S.openGrp === grp;
     return `<button type="button" class="rowbtn cat${S.openGrp === grp && !q ? ' sel' : ''}" data-act="grp" data-g="${esc(grp)}">${open ? '⊟' : '⊞'} ${esc(grp)} <span style="opacity:.6">(${items.length})</span></button>` +
-      (open ? items.map((g) => `<button type="button" class="rowbtn item" data-act="add" data-id="${g.id}" aria-label="Добавить: ${esc(g.name)}"><span>• ${esc(g.name)}</span><span class="st${g.qty <= 0 ? ' z' : g.qty < minS ? ' warn' : ''}">${fq(g.qty)} ${esc(g.unit)} · ${fmt(g.price)} $</span></button>`).join('') : '');
+      (open ? items.map((g) => { const a = avail(g); return `<button type="button" class="rowbtn item" data-act="add" data-id="${g.id}" aria-label="Добавить: ${esc(g.name)}" title="${g.res ? `На складе ${fq(g.qty)}, в сборке ${fq(g.res)}` : ''}"><span>• ${esc(g.name)}</span><span class="st${a <= 0 ? ' z' : a < minS ? ' warn' : ''}">${fq(a)} ${esc(g.unit)}${g.res ? '*' : ''} · ${fmt(g.price)} $</span></button>`; }).join('') : '');
   }).join('') || '<div class="empty">Товары не найдены</div>';
 }
 function shortRows() {
   const d = draft(); if (!d || d.kind !== 'sale') return [];
   const G = goodsById();
-  return d.lines.map((l) => { const g = G[l.inventory_id] || { qty: 0, cost: 0 }; return { l, g, need: num(l.qty) - Math.max(0, g.qty) }; }).filter((x) => x.need > 0);
+  return d.lines.map((l) => { const g = G[l.inventory_id] || { qty: 0, cost: 0 }; const a = avail(g, d); return { l, g, a, need: +(num(l.qty) - Math.max(0, a)).toFixed(4) }; }).filter((x) => x.need > 0);
 }
+const buyOf = (d, x) => { const b = d.buys[x.l.inventory_id] || {}; return { sup: b.sup || '', price: b.price != null ? b.price : String(x.g.cost || '') }; };
 function renderShort() {
-  const rows = shortRows();
-  const sup = S.clients.filter((c) => c.type === 'supplier').map((c) => c.name);
+  const rows = shortRows(); const d = draft();
+  const sup = S.clients.filter((c) => c.type === 'supplier');
   $('short').innerHTML = `<table class="g"><thead><tr><th style="width:34%">Наименование</th><th class="r" style="width:9%">Есть</th><th class="r" style="width:10%">Не хватает</th><th style="width:22%">У кого берём</th><th class="r" style="width:12%">Цена, $</th><th class="r" style="width:13%">Сумма, $</th></tr></thead><tbody>` +
     (rows.length ? rows.map((x) => {
-      const b = S.buy[x.l.inventory_id] || {};
-      const pr = b.price != null ? b.price : String(x.g.cost || '');
-      return `<tr><td title="${esc(x.l.name)}">${esc(x.l.name)}</td><td class="r">${fq(Math.max(0, x.g.qty))}</td><td class="r bad">${fq(x.need)}</td>
-      <td class="in"><select data-ch="sup" data-id="${x.l.inventory_id}" aria-label="Поставщик: ${esc(x.l.name)}">${opts(sup, b.sup, '— выберите —')}</select></td>
-      <td class="in"><input class="r" inputmode="decimal" data-in="bprice" data-id="${x.l.inventory_id}" value="${esc(pr)}" aria-label="Цена закупа: ${esc(x.l.name)}"></td>
-      <td class="r" id="bsum-${x.l.inventory_id}">${fmt(num(pr) * x.need)}</td></tr>`;
-    }).join('') : `<tr><td colspan="6" class="ok" style="padding:6px 8px">${draft() && draft().lines.length ? 'Все товары накладной есть на складе.' : 'Здесь появятся товары, которых не хватает на складе.'}</td></tr>`) + '</tbody></table>';
+      const b = buyOf(d, x);
+      return `<tr><td title="${esc(x.l.name)}">${esc(x.l.name)}</td><td class="r">${fq(Math.max(0, x.a))}</td><td class="r bad">${fq(x.need)}</td>
+      <td class="in"><select class="${b.sup ? '' : 'need'}" data-ch="sup" data-id="${x.l.inventory_id}" aria-label="Поставщик: ${esc(x.l.name)}"><option value="">— выберите —</option>${sup.map((c) => `<option value="${c.id}"${String(c.id) === String(b.sup) ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></td>
+      <td class="in"><input class="r" inputmode="decimal" data-in="bprice" data-id="${x.l.inventory_id}" value="${esc(b.price)}" aria-label="Цена закупа: ${esc(x.l.name)}"></td>
+      <td class="r" id="bsum-${x.l.inventory_id}">${fmt(num(b.price) * x.need)}</td></tr>`;
+    }).join('') : `<tr><td colspan="6" class="ok" style="padding:6px 8px">${d && d.lines.length ? (d.kind === 'sale' ? 'Все товары накладной есть на складе.' : 'Для прихода закуп не нужен.') : 'Здесь появятся товары, которых не хватает на складе.'}</td></tr>`) + '</tbody></table>';
   renderShortFoot();
 }
 function renderShortFoot() {
-  const rows = shortRows();
-  const tot = rows.reduce((a, x) => { const b = S.buy[x.l.inventory_id] || {}; return a + num(b.price != null ? b.price : x.g.cost) * x.need; }, 0);
-  $('shortfoot').innerHTML = `<span>Нет в наличии: <b>${rows.length}</b></span><span>Закуп: <b>${fmt(tot)} $</b></span><button class="btn" style="margin-left:auto" data-act="buyreq" ${rows.length ? '' : 'disabled'}>Сохранить заявку поставщикам</button>`;
+  const rows = shortRows(); const d = draft();
+  const tot = rows.reduce((a, x) => a + num(buyOf(d, x).price) * x.need, 0);
+  $('shortfoot').innerHTML = `<span>Нет в наличии: <b>${rows.length}</b></span><span>Закуп: <b>${fmt(tot)} $</b></span>${rows.length ? '<span style="margin-left:auto;color:#555">будет оприходовано от поставщиков перед продажей</span>' : ''}`;
 }
 
 /* ============ o'ng panel: sarlavha ============ */
@@ -151,11 +155,12 @@ function renderHead() {
     </div>
     <div class="col">
       <label>Менеджер: <select data-ch="d" data-f="manager">${opts(staffOf('manager'), d.manager, '— выберите —')}</select></label>
-      <label>Комплектовщик: <select data-ch="d" data-f="picker">${opts(staffOf('picker'), d.picker, '— выберите —')}</select></label>
+      <label>Комплектовщик: <select class="${d.picker ? '' : 'need'}" data-ch="d" data-f="picker">${opts(staffOf('picker'), d.picker, '— выберите —')}</select></label>
       <label>Комментарий: <input data-in="dcomment" value="${esc(d.comment)}" placeholder="в описание genfin"></label>
     </div>
     <div class="col" style="align-items:center;min-width:130px">
-      <span class="nno">Накладная (новая)</span><span>${today().split('-').reverse().join('.')}</span>
+      <span class="nno">${d.edit_id ? `Накладная № ${esc(d.edit_no)} (изменение)` : 'Накладная (новая)'}</span><span>${today().split('-').reverse().join('.')}</span>
+      ${d.edit_id ? '<button class="btn" data-act="eundo">Выйти без изменений</button>' : ''}
       ${S.lastNakl ? `<button class="btn" data-act="print" data-id="${S.lastNakl.id}">🖶 Печать № ${esc(S.lastNakl.no)}</button>` : ''}
     </div>
   </div>`;
@@ -168,6 +173,7 @@ function renderView() {
   if (S.view === 'hist') return viewHist();
   if (S.view === 'rep') return viewRep();
   if (S.view === 'set') return viewSet();
+  if (S.view === 'wait') return viewWait();
 }
 function viewNakl() {
   const d = draft();
@@ -178,7 +184,7 @@ function viewNakl() {
     (d.lines.length ? d.lines.map((l, i) => {
       const g = G[l.inventory_id];
       const changed = l.base != null && Math.abs(num(l.price) - l.base) > 0.001;
-      return `<tr><td title="${esc(l.name)}">${esc(l.name)}${g ? ` <span style="color:#888">(${fq(g.qty)} ${esc(g.unit)})</span>` : ''}</td>
+      return `<tr><td title="${esc(l.name)}">${esc(l.name)}${g ? ` <span style="color:#888">(${fq(avail(g, d))} ${esc(g.unit)})</span>` : ''}</td>
       <td class="in"><input class="c" inputmode="decimal" data-in="qty" data-i="${i}" value="${esc(l.qty)}" aria-label="Количество: ${esc(l.name)}"></td>
       <td class="in"><input class="r${changed ? ' changed' : ''}" inputmode="decimal" data-in="price" data-i="${i}" value="${esc(l.price)}" ${canPrice ? '' : 'readonly'} aria-label="Цена: ${esc(l.name)}"></td>
       <td class="r" id="lsum-${i}">${fmt(num(l.qty) * num(l.price))}</td><td class="c"><button class="del" data-act="dline" data-i="${i}" aria-label="Удалить: ${esc(l.name)}">×</button></td></tr>`;
@@ -198,11 +204,45 @@ function renderBalance() {
   const tot = lineTotal(d);
   const owes = S.bal[S.client];              // musbat = u bizdan qarz
   const now = owes == null ? null : -owes;   // ekranda: bizdan qarz = manfiy
-  const after = now == null ? null : now + (d.kind === 'sale' ? -tot : tot);
+  const after = now == null ? null : now + (d.kind === 'sale' ? -tot : tot);   // komplektovshik tasdiqlagandan keyin
   $('balbox').innerHTML = `
-    <button class="btn pri" data-act="post" ${d.lines.length ? '' : 'disabled'}>ОК — провести</button><span>СУММА НАКЛАДНОЙ: &nbsp;<b>${fmt(tot)} $</b> &nbsp;(${fmt(tot * S.rate, 0)} so‘m)</span>
-    <button class="btn" data-act="clear" ${d.lines.length ? '' : 'disabled'}>Отмена</button><span>БАЛАНС В GENFIN СЕЙЧАС: &nbsp;${now == null ? '<span class="warn">загрузка…</span>' : `<b class="${sgnCls(now)}">${signed(now)} $</b>`} <button class="btn" style="padding:0 6px" data-act="rebal" title="Обновить баланс">⟳</button></span>
-    <span></span><span>ПОСЛЕ ПРОВЕДЕНИЯ: &nbsp;${after == null ? '—' : `<b class="${sgnCls(after)}">${signed(after)} $</b> &nbsp;(${signed(after * S.rate, 0)} so‘m)`}</span>`;
+    <button class="btn pri" data-act="post" ${d.lines.length ? '' : 'disabled'} title="Накладная уйдёт комплектовщику; в genfin запишется после его подтверждения">${d.edit_id ? 'ОК — сохранить' : 'ОК — на сборку'}</button><span>СУММА НАКЛАДНОЙ: &nbsp;<b>${fmt(tot)} $</b> &nbsp;(${fmt(tot * S.rate, 0)} so‘m)</span>
+    <button class="btn" data-act="clear" ${d.lines.length && !d.edit_id ? '' : 'disabled'}>Отмена</button><span>БАЛАНС В GENFIN СЕЙЧАС: &nbsp;${now == null ? '<span class="warn">загрузка…</span>' : `<b class="${sgnCls(now)}">${signed(now)} $</b>`} <button class="btn" style="padding:0 6px" data-act="rebal" title="Обновить баланс">⟳</button></span>
+    <span></span><span>ПОСЛЕ ОТПРАВКИ: &nbsp;${after == null ? '—' : `<b class="${sgnCls(after)}">${signed(after)} $</b> &nbsp;(${signed(after * S.rate, 0)} so‘m)`}</span>`;
+}
+
+/* ---------- yig'ilayotgan nakladnoylar ---------- */
+async function loadWait() {
+  try { S.wait = await api('GET', '/api/pending'); S.waitN = S.wait.pending.length; } catch (e) { if (S.view === 'wait') toast(e.message, true); }
+  renderTabs(); if (S.view === 'wait') viewWait();
+}
+const pickInfo = (n) => {
+  if (!n.picker_tg) return '<span class="bad">не подключён к боту</span>';
+  if (n.pick_status === 'отправлено') return '<span class="ok">✈ отправлено в Telegram</span>';
+  return `<span class="warn">${esc(n.pick_status || 'отправляется…')}</span>`;
+};
+function viewWait() {
+  if (!S.wait) { $('view').innerHTML = '<div class="empty">Загрузка…</div>'; return; }
+  const W = S.wait; const adm = S.me.role === 'admin';
+  const dt = (x) => x ? `${x.slice(8, 10)}.${x.slice(5, 7)} ${x.slice(11, 16)}` : '';
+  const buys = (n) => n.buys.length ? `<div class="buys">Закуп: ${n.buys.map((b) => `${esc(b.supplier_name)} — ${esc(b.name)} × ${fq(b.qty)}`).join('; ')}</div>` : '';
+  $('view').innerHTML = `<div class="bar"><b>Ожидают отправки</b><span style="color:#555">Накладная записывается в genfin, когда комплектовщик нажмёт в Telegram «Груз отправлен» (для прихода — «Товар принят»).</span>
+    <span style="flex:1"></span>${W.bot !== 'ok' ? '<span class="bad">Telegram-бот не работает</span>' : ''}<button class="btn" data-act="wreload">⟳</button></div>
+  <div class="tbl" style="border:0"><table class="g auto wait"><thead><tr><th>№</th><th>Создана</th><th>Тип</th><th>Контрагент</th><th>Менеджер</th><th>Комплектовщик</th><th class="r">Сумма, $</th><th></th></tr></thead><tbody>
+  ${W.pending.map((n) => `<tr><td><b>${esc(n.no)}</b></td><td>${dt(n.created_at)}<br><span style="color:#777">${esc(n.created_by || '')}</span></td><td>${n.kind === 'sale' ? 'Продажа' : 'Приход'}</td>
+    <td>${esc(n.client_name)}${buys(n)}${n.post_error ? `<div class="bad">✗ ${esc(n.post_error)}</div>` : ''}</td><td>${esc(n.manager || '—')}</td>
+    <td>${esc(n.picker || '—')}<br>${pickInfo(n)}</td><td class="r">${fmt(n.total)}</td>
+    <td class="acts1"><button class="btn" data-act="print" data-id="${n.id}" title="Печать">🖶</button>
+      ${n.mine ? `<button class="btn" data-act="pedit" data-id="${n.id}">Изменить</button><button class="btn" data-act="pcancel" data-id="${n.id}">Отменить</button>` : ''}
+      ${adm ? `<button class="btn" data-act="ppost" data-id="${n.id}" title="Записать в genfin без подтверждения комплектовщика">Провести вручную</button>` : ''}</td></tr>`).join('')
+    || '<tr><td colspan="8" class="empty">Нет накладных, ожидающих отправки</td></tr>'}
+  </tbody></table>
+  <h4 style="margin:12px 8px 4px">Последние</h4>
+  <table class="g auto"><thead><tr><th>№</th><th>Когда</th><th>Тип</th><th>Контрагент</th><th class="r">Сумма, $</th><th>Статус</th><th>Подтвердил</th><th></th></tr></thead><tbody>
+  ${W.done.map((n) => `<tr><td>${esc(n.no)}</td><td>${dt(n.posted_at)}</td><td>${n.kind === 'sale' ? 'Продажа' : 'Приход'}</td><td>${esc(n.client_name)}${buys(n)}</td><td class="r">${fmt(n.total)}</td>
+    <td>${n.status === 'cancelled' ? '<span class="bad">отменена</span>' : `<span class="ok">${n.kind === 'sale' ? 'отправлена' : 'принят'}, в genfin</span>`}</td><td>${esc(n.posted_by || '')}</td>
+    <td>${n.status === 'done' ? `<button class="btn" data-act="print" data-id="${n.id}">🖶</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Пока нет</td></tr>'}
+  </tbody></table></div>`;
 }
 
 /* ---------- KPI ---------- */
@@ -370,8 +410,12 @@ function viewSet() {
   const s = S.set.settings || {}; const st = S.set.staff || [];
   const v = (k) => esc(s[k] ?? '');
   const ck = (k) => (s[k] === '1' ? 'checked' : '');
-  const staffBox = (kind, title) => `<span>${title}</span><div><div class="chips">${st.filter((x) => x.kind === kind).map((x) => `<span class="chip">${esc(x.name)} <button class="del" data-act="sdel" data-id="${x.id}" aria-label="Удалить ${esc(x.name)}">×</button></span>`).join('') || '<span style="color:#888">пусто</span>'}</div>
-    <div style="display:flex;gap:4px;margin-top:3px"><input type="text" id="new_${kind}" placeholder="Имя" style="flex:1"><button class="btn" data-act="sadd" data-k="${kind}">Добавить</button></div></div>`;
+  const tgStaff = new Set((S.set.tg_users || []).filter((t) => t.role).map((t) => t.cp_name + '|' + t.role));
+  const staffBox = (kind, title) => `<span>${title}</span><div><table class="g auto staff"><tbody>${st.filter((x) => x.kind === kind).map((x) => `<tr><td>${esc(x.name)}</td>
+    <td>${x.phone ? '📞 ' + esc(x.phone) : '<span style="color:#999">нет телефона</span>'} <button class="btn ed" data-act="sphone" data-id="${x.id}" title="Телефон для Telegram-бота">✎</button></td>
+    <td>${tgStaff.has(x.name + '|' + kind) ? '<span class="tgb">✈ Telegram</span>' : ''}</td>
+    <td class="c"><button class="del" data-act="sdel" data-id="${x.id}" aria-label="Удалить ${esc(x.name)}">×</button></td></tr>`).join('') || '<tr><td style="color:#888">пусто</td></tr>'}</tbody></table>
+    <div style="display:flex;gap:4px;margin-top:3px"><input type="text" id="new_${kind}" placeholder="Имя" style="flex:1"><input type="text" id="newph_${kind}" placeholder="Телефон" inputmode="tel" style="width:130px"><button class="btn" data-act="sadd" data-k="${kind}">Добавить</button></div></div>`;
   $('view').innerHTML = `<div class="sets">
   <section><h3>Подключение к genfin</h3><div class="row">
     <span>Адрес API</span><input type="text" data-s="api_url" value="${v('api_url')}">
@@ -392,12 +436,13 @@ function viewSet() {
     ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}
     <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => `<span class="chip">${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
   </div></section>
-  <section class="full"><h3>Telegram-бот для клиентов</h3><div class="row">
+  <section class="full"><h3>Telegram-бот для клиентов и сотрудников</h3><div class="row">
     <span>Токен бота</span><input type="password" data-s="tg_token" value="${v('tg_token')}" placeholder="получите у @BotFather и вставьте сюда" autocomplete="off">
     <span>Статус</span><span>${tgStatus(S.set.tg || {})}</span>
-    <span></span><span style="color:#666">Клиент открывает бота, выбирает язык и отправляет свой номер. Если номер совпадает с телефоном контрагента в genfin — он подключается и получает накладные (PDF) в Telegram, видит свой долг и покупки.</span></div>
-    <table class="g auto"><thead><tr><th>Контрагент</th><th>Телефон</th><th>Имя в Telegram</th><th>Язык</th><th>Подключён</th><th></th></tr></thead><tbody>
-    ${(S.set.tg_users || []).map((t) => `<tr><td>${esc(t.cp_name)}</td><td>${esc(t.phone)}</td><td>${esc(t.tg_name)}</td><td>${t.lang === 'ru' ? 'Русский' : 'O‘zbekcha'}</td><td>${esc(t.linked_at || '')}</td><td class="c"><button class="btn" style="padding:0 6px" data-act="tgun" data-id="${t.tg_user_id}" data-n="${esc(t.cp_name)}">Отключить</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Пока никто не подключился</td></tr>'}
+    <span></span><span style="color:#666">Человек открывает бота, выбирает язык и отправляет свой номер. Номер ищется среди сотрудников (Справочники) и контрагентов genfin.
+      Клиент получает накладные (PDF), видит свой долг и покупки. Комплектовщик получает накладные на сборку и нажимает «Груз отправлен» — только после этого продажа записывается в genfin. Менеджер получает уведомления и видит свои продажи, долги своих клиентов и неотправленные накладные.</span></div>
+    <table class="g auto"><thead><tr><th>Кто</th><th>Роль</th><th>Телефон</th><th>Имя в Telegram</th><th>Язык</th><th>Подключён</th><th></th></tr></thead><tbody>
+    ${(S.set.tg_users || []).map((t) => `<tr><td>${esc(t.cp_name)}</td><td>${{ manager: 'Менеджер', picker: 'Комплектовщик' }[t.role] || 'Клиент'}</td><td>${esc(t.phone)}</td><td>${esc(t.tg_name)}</td><td>${t.lang === 'ru' ? 'Русский' : 'O‘zbekcha'}</td><td>${esc(t.linked_at || '')}</td><td class="c"><button class="btn" style="padding:0 6px" data-act="tgun" data-id="${t.tg_user_id}" data-n="${esc(t.cp_name)}">Отключить</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty">Пока никто не подключился</td></tr>'}
     </tbody></table></section>
   <section><h3>Печать накладной</h3><div class="row">
     <span>Название фирмы</span><input type="text" data-s="firm_name" value="${v('firm_name')}">
@@ -405,8 +450,7 @@ function viewSet() {
     <span>Формат</span><select data-s="print_format">${opts(['A4', 'A5', 'Чек 80 мм'], s.print_format)}</select>
     <span></span><label><input type="checkbox" data-s="print_balance" ${ck('print_balance')}> Печатать баланс контрагента</label></div>
     <h3>Склад</h3><div class="row">
-    <span>Мало на складе, если</span><span>меньше <input type="text" data-s="min_stock" value="${v('min_stock')}" style="width:50px"></span>
-    <span></span><label><input type="checkbox" data-s="allow_negative" ${ck('allow_negative')}> Разрешить продажу в минус</label></div></section>
+    <span>Мало на складе, если</span><span>меньше <input type="text" data-s="min_stock" value="${v('min_stock')}" style="width:50px"></span></div></section>
   ${pw}
   <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><button class="btn" data-act="sreset">Отмена</button><button class="btn pri" data-act="ssave">Сохранить</button></div>
   </div>`;
@@ -440,7 +484,7 @@ function userModal(id) {
 
 /* ============ yorliqlar ============ */
 function renderTabs() {
-  const T = [['nakl', 'НАКЛАДНЫЕ'], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ['set', '⚙ НАСТРОЙКИ']];
+  const T = [['nakl', 'НАКЛАДНЫЕ'], ['wait', `ОЖИДАЮТ ОТПРАВКИ${S.waitN ? ` <span class="cnt">${S.waitN}</span>` : ''}`], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ['set', '⚙ НАСТРОЙКИ']];
   $('tabs').innerHTML = T.map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-act="tab" data-v="${k}">${n}</button>`).join('');
 }
 function renderAll() {
@@ -465,15 +509,30 @@ async function postNakl() {
   const d = draft(); const tot = lineTotal(d);
   const bad = d.lines.find((l) => num(l.qty) <= 0 || num(l.price) < 0);
   if (bad) return toast('Проверьте количество и цену: ' + bad.name, true);
-  if (!confirm(`${d.kind === 'sale' ? 'Продажа (мы передали)' : 'Приход (нам передали)'}\nКонтрагент: ${clientName(S.client)}\nСумма: ${fmt(tot)} $\n\nПровести накладную в genfin?`)) return;
+  if (!d.picker) return toast('Выберите комплектовщика: он соберёт груз и подтвердит отправку в Telegram', true);
+  const short = shortRows();
+  const noSup = short.find((x) => !buyOf(d, x).sup);
+  if (noSup) return toast(`Не хватает на складе: ${noSup.l.name}. Выберите в таблице ниже, у кого берём.`, true);
+  const noPrice = short.find((x) => num(buyOf(d, x).price) <= 0);
+  if (noPrice) return toast('Укажите цену закупа: ' + noPrice.l.name, true);
+  const bySup = {};
+  for (const x of short) { const b = buyOf(d, x); const k = clientName(+b.sup); bySup[k] = (bySup[k] || 0) + num(b.price) * x.need; }
+  const pre = Object.entries(bySup).map(([k, v]) => `Приход от «${k}»: ${fmt(v)} $`).join('\n');
+  const msg = `${d.edit_id ? `Изменить накладную № ${d.edit_no}` : (d.kind === 'sale' ? 'Продажа (мы передали)' : 'Приход (нам передали)')}\nКонтрагент: ${clientName(S.client)}\nСумма: ${fmt(tot)} $\n`
+    + (pre ? `\nПеред продажей будет оприходовано:\n${pre}\n` : '')
+    + `\nНакладная уйдёт комплектовщику «${d.picker}» в Telegram. В genfin она запишется, когда он нажмёт «${d.kind === 'sale' ? 'Груз отправлен' : 'Товар принят'}».\n\nПродолжить?`;
+  if (!confirm(msg)) return;
   const btn = document.querySelector('[data-act="post"]'); if (btn) btn.disabled = true;
+  const buys = {}; for (const x of short) buys[x.l.inventory_id] = { sup: +buyOf(d, x).sup, price: num(buyOf(d, x).price) };
+  const body = { kind: d.kind, project: d.project, manager: d.manager, picker: d.picker, comment: d.comment, buys, client_id: S.client, client_name: clientName(S.client),
+    lines: d.lines.map((l) => ({ inventory_id: l.inventory_id, name: l.name, qty: num(l.qty), price: num(l.price) })) };
   try {
-    const r = await api('POST', '/api/nakl', { ...d, client_id: S.client, client_name: clientName(S.client), lines: d.lines.map((l) => ({ inventory_id: l.inventory_id, name: l.name, qty: num(l.qty), price: num(l.price) })) });
-    const tgMsg = { sending: ' · PDF отправляется клиенту в Telegram', bot_off: ' · Telegram-бот не работает, PDF не отправлен' }[r.tg] || '';
-    S.lastNakl = r; toast(`Накладная № ${r.no} проведена в genfin (${fmt(r.total)} $)${tgMsg}`);
-    delete S.drafts[S.client]; saveDrafts(); delete S.bal[S.client]; S.hist.for = null;
+    const r = d.edit_id ? await api('PUT', '/api/nakl/' + d.edit_id, body) : await api('POST', '/api/nakl', body);
+    const pm = { sending: `отправлена комплектовщику ${r.picker} в Telegram`, no_tg: `комплектовщик ${r.picker} не подключён к Telegram-боту — проведите её вручную во вкладке «Ожидают отправки»`, bot_off: 'Telegram-бот не работает — проведите вручную во вкладке «Ожидают отправки»' }[r.pick];
+    S.lastNakl = r; toast(`Накладная № ${r.no} ${d.edit_id ? 'изменена' : 'создана'}: ${pm}`, r.pick !== 'sending');
+    delete S.drafts[S.client]; saveDrafts();
     S.goods = await api('GET', '/api/goods?force=1');
-    renderAll(); loadBalance(true);
+    renderAll(); loadWait();
   } catch (e) { toast(e.message, true); if (btn) btn.disabled = false; }
 }
 function downloadCSV() {
@@ -494,11 +553,33 @@ const ACT = {
   post: postNakl,
   rebal: () => { delete S.bal[S.client]; renderBalance(); loadBalance(true); },
   print: (el) => window.open('/print/' + el.dataset.id, '_blank'),
-  buyreq: async () => {
-    const rows = shortRows().map((x) => { const b = S.buy[x.l.inventory_id] || {}; return { inventory_id: x.l.inventory_id, name: x.l.name, qty: x.need, supplier: b.sup || '', price: num(b.price != null ? b.price : x.g.cost) }; });
-    try { const r = await api('POST', '/api/purchase-requests', { rows, client_name: clientName(S.client) }); toast(`Заявка сохранена: ${r.saved} поз.`); } catch (e) { toast(e.message, true); }
+  tab: (el) => { S.view = el.dataset.v; if (S.view === 'rep') S.rep.rows = null; if (S.view === 'set') S.set = null; if (S.view === 'wait') loadWait(); renderAll(); },
+  wreload: () => loadWait(),
+  eundo: () => { if (!confirm('Выйти без сохранения изменений? Накладная останется как была.')) return; delete S.drafts[S.client]; saveDrafts(); renderAll(); },
+  pedit: (el) => {
+    const n = S.wait.pending.find((x) => x.id === +el.dataset.id); if (!n) return;
+    const cur = S.drafts[n.client_id];
+    if (cur && cur.lines.length && cur.edit_id !== n.id && !confirm(`У «${n.client_name}» есть несохранённая накладная. Заменить её накладной № ${n.no} для изменения?`)) return;
+    const G = goodsById(); const own = {};
+    for (const l of n.lines) own[l.inventory_id] = (own[l.inventory_id] || 0) + l.qty;
+    for (const b of n.buys) own[b.inventory_id] = (own[b.inventory_id] || 0) - b.qty;
+    S.drafts[n.client_id] = { kind: n.kind, project: n.project || '', manager: n.manager || '', picker: n.picker || '', engineer: '', calc_id: null, comment: n.comment || '',
+      edit_id: n.id, edit_no: n.no, own: n.kind === 'sale' ? own : {},
+      buys: Object.fromEntries(n.buys.map((b) => [b.inventory_id, { sup: String(b.supplier_id), price: String(b.price) }])),
+      lines: n.lines.map((l) => { const g = G[l.inventory_id]; const base = g ? (n.kind === 'sale' ? g.price : g.cost) : l.price; return { inventory_id: l.inventory_id, name: l.name, qty: String(l.qty), price: String(l.price), base }; }) };
+    saveDrafts(); S.client = n.client_id; S.view = 'nakl'; renderAll(); loadBalance();
   },
-  tab: (el) => { S.view = el.dataset.v; if (S.view === 'kpi') loadCalcs(); if (S.view === 'rep') S.rep.rows = null; if (S.view === 'set') S.set = null; renderAll(); },
+  pcancel: async (el) => {
+    const n = S.wait.pending.find((x) => x.id === +el.dataset.id); if (!n) return;
+    if (!confirm(`Отменить накладную № ${n.no} (${n.client_name})? В genfin она не записывалась. Комплектовщику придёт сообщение об отмене.`)) return;
+    try { await api('POST', `/api/nakl/${n.id}/cancel`); toast(`Накладная № ${n.no} отменена`); S.goods = await api('GET', '/api/goods?force=1'); renderTree(); loadWait(); } catch (e) { toast(e.message, true); }
+  },
+  ppost: async (el) => {
+    const n = S.wait.pending.find((x) => x.id === +el.dataset.id); if (!n) return;
+    if (!confirm(`Провести накладную № ${n.no} (${n.client_name}, ${fmt(n.total)} $) в genfin вручную, без подтверждения комплектовщика?${n.buys.length ? '\nСначала будут оприходованы товары от поставщиков.' : ''}`)) return;
+    el.disabled = true;
+    try { const r = await api('POST', `/api/nakl/${n.id}/post`); toast(`Накладная № ${r.no} проведена в genfin (${fmt(r.total)} $)`); S.bal = {}; S.hist.for = null; S.goods = await api('GET', '/api/goods?force=1'); renderTree(); loadWait(); loadBalance(true); } catch (e) { toast(e.message, true); loadWait(); }
+  },
   // KPI
   kopen: (el) => { const c = S.kpi.list.find((x) => x.id === +el.dataset.id); if (!c) return; S.kpi.form = { ...c, lines: c.lines.map((l) => ({ ...l, qty: String(l.qty) })) }; S.kpi.kcq = null; viewKpi(); },
   knew: () => { S.kpi.form = newCalcForm(); S.kpi.kcq = null; viewKpi(); },
@@ -527,8 +608,17 @@ const ACT = {
   rcsv: downloadCSV,
   // sozlamalar
   check: async () => { $('chk').innerHTML = '<span class="warn">проверка…</span>'; try { const r = await api('GET', '/api/check'); $('chk').innerHTML = r.ok ? `<span class="ok">✓ подключено${r.demo ? ' (демо)' : ''}</span> · направление ${r.direction_found ? '<span class="ok">найдено</span>' : '<span class="bad">не найдено</span>'}` : `<span class="bad">✗ ${esc(r.error || 'ошибка')}</span>`; } catch (e) { $('chk').innerHTML = `<span class="bad">${esc(e.message)}</span>`; } },
-  sadd: async (el) => { const k = el.dataset.k; const inp = $('new_' + k); if (!inp.value.trim()) return; try { await api('POST', '/api/staff', { kind: k, name: inp.value.trim() }); await refreshStaff(); } catch (e) { toast(e.message, true); } },
-  sdel: async (el) => { if (!confirm('Удалить из списка?')) return; await api('DELETE', '/api/staff/' + el.dataset.id); await refreshStaff(); },
+  sadd: async (el) => { const k = el.dataset.k; const inp = $('new_' + k); if (!inp.value.trim()) return; try { await api('POST', '/api/staff', { kind: k, name: inp.value.trim(), phone: $('newph_' + k).value }); await refreshStaff(); } catch (e) { toast(e.message, true); } },
+  sdel: async (el) => { if (!confirm('Удалить из списка? Сотрудник будет отключён от Telegram-бота.')) return; try { await api('DELETE', '/api/staff/' + el.dataset.id); await refreshStaff(); } catch (e) { toast(e.message, true); } },
+  sphone: (el) => {
+    const x = (S.set.staff || []).find((y) => y.id === +el.dataset.id); if (!x) return;
+    modal(`<h3>Телефон: ${esc(x.name)}</h3>
+    <div class="row"><span>Телефон</span><input id="ph_val" value="${esc(x.phone || '')}" placeholder="+998 90 123 45 67" inputmode="tel"></div>
+    <div style="color:#666;margin:4px 0 8px">По этому номеру сотрудник подключается к Telegram-боту. Один номер — только у одного человека. При смене номера старый Telegram-аккаунт отключается.</div>
+    <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="sphsave" data-id="${x.id}">Сохранить</button></div>`);
+    setTimeout(() => $('ph_val') && $('ph_val').focus(), 0);
+  },
+  sphsave: async (el) => { try { await api('PUT', '/api/staff/' + el.dataset.id, { phone: $('ph_val').value }); modal(''); toast('Телефон сохранён'); await refreshStaff(); } catch (e) { toast(e.message, true); } },
   pdel: async (el) => { if (!confirm('Удалить проект из списка?')) return; await api('DELETE', '/api/projects/' + el.dataset.id); await refreshStaff(); },
   uedit: (el) => userModal(el.dataset.id),
   phone: () => phoneModal(),
@@ -578,7 +668,7 @@ document.addEventListener('input', (e) => {
     $('lsum-' + el.dataset.i).textContent = fmt(num(l.qty) * num(l.price));
     saveDrafts(); renderTotals(); renderBalance(); renderShort();
   } else if (k === 'dcomment') { d.comment = el.value; saveDrafts(); }
-  else if (k === 'bprice') { const id = +el.dataset.id; S.buy[id] = { ...(S.buy[id] || {}), price: el.value }; const x = shortRows().find((r) => r.l.inventory_id === id); if (x) $('bsum-' + id).textContent = fmt(num(el.value) * x.need); renderShortFoot(); }
+  else if (k === 'bprice') { const id = +el.dataset.id; d.buys[id] = { ...(d.buys[id] || {}), price: el.value }; saveDrafts(); const x = shortRows().find((r) => r.l.inventory_id === id); if (x) $('bsum-' + id).textContent = fmt(num(el.value) * x.need); renderShortFoot(); }
   else if (k === 'kq') { S.kpi.kq = el.value; renderKCat(); }
   else if (k === 'kcq') { S.kpi.kcq = el.value; renderKClients(); }
   else if (k === 'kf') { S.kpi.form[el.dataset.f] = el.value; }
@@ -591,7 +681,7 @@ document.addEventListener('change', async (e) => {
     const d = draft(); let v = el.value;
     if (v === '__new') { v = await newProject(S.client); }
     d[el.dataset.f] = v; saveDrafts(); renderHead();
-  } else if (k === 'sup') { const id = +el.dataset.id; S.buy[id] = { ...(S.buy[id] || {}), sup: el.value }; }
+  } else if (k === 'sup') { const d = draft(); const id = +el.dataset.id; d.buys[id] = { ...(d.buys[id] || {}), sup: el.value }; saveDrafts(); el.classList.toggle('need', !el.value); }
   else if (k === 'kf') { let v = el.value; if (v === '__new') v = await newProject(S.kpi.form.client_id); S.kpi.form[el.dataset.f] = v; viewKpi(); }
   else if (k === 'keng') { S.kpi.engineer = el.value; viewKpi(); }
   else if (k === 'kmonth') { S.kpi.month = el.value; loadCalcs(); }
@@ -605,6 +695,7 @@ document.addEventListener('change', async (e) => {
 $('refresh').onclick = () => { S.bal = {}; S.hist.for = null; loadData(true); };
 $('logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
 boot().catch((e) => toast(e.message, true));
+setInterval(() => { if (!document.hidden && S.me) loadWait(); }, 30000);   // komplektovshik tasdiqlagani ko'rinib tursin
 
 /* ---------- oyna o'lchamlarini sudrab o'zgartirish ---------- */
 (function splitters() {

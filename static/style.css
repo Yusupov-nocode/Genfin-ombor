@@ -99,3 +99,11 @@ table.g.auto td{max-width:none}
 .btn.ed{padding:0 6px;line-height:16px}
 .tgb{font-weight:400;font-size:11px;color:#FFF;background:#229ED9;border-radius:9px;padding:1px 8px}
 .tgm{color:#229ED9}.rowbtn.sel .tgm{color:#FFF}
+select.need{background:#FFF3F3;border-color:#D33}
+.tabs .cnt{display:inline-block;min-width:16px;padding:0 4px;border-radius:8px;background:#D33;color:#FFF;font-size:11px;line-height:16px;text-align:center}
+table.wait td{vertical-align:top}
+.buys{color:#8A5A00;font-size:11px;margin-top:2px}
+td.acts1{white-space:nowrap}
+td.acts1 .btn{padding:0 6px;margin-right:3px}
+table.staff{margin:0 0 2px;min-width:100%}
+table.staff td{padding:1px 6px}

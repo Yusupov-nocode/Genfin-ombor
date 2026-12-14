@@ -100,3 +100,67 @@ async def find_by_phone(phone: str, force=False):
     if not p:
         return []
     return [c for c in await gf().counterparties(force) if norm_phone(c.get("phone")) == p]
+
+
+async def direction_id():
+    name = (db.get_settings().get("direction_name") or "").strip().lower()
+    if not name:
+        return None
+    for d in await gf().directions():
+        if d.get("name", "").strip().lower() == name:
+            return d["id"]
+    return None
+
+
+def reserved(exclude_id=None):
+    """Yig'ilayotgan (hali jo'natilmagan) sotuvlarda band qilingan miqdor: {inventory_id: qty}.
+    Yetkazib beruvchidan sotib olinadigan qismi band hisoblanmaydi — u ombordan emas, kirimdan keladi."""
+    res = {}
+    for r in db.q("SELECT n.id, l.inventory_id, l.qty FROM nakls n JOIN nakl_lines l ON l.nakl_id=n.id "
+                  "WHERE n.status='pending' AND n.kind='sale'"):
+        if r["id"] != exclude_id:
+            res[r["inventory_id"]] = res.get(r["inventory_id"], 0) + r["qty"]
+    for r in db.q("SELECT n.id, b.inventory_id, b.qty FROM nakls n JOIN nakl_buys b ON b.nakl_id=n.id "
+                  "WHERE n.status='pending' AND n.kind='sale' AND b.posted_nakl_id IS NULL"):   # kirim qilingani endi omborda
+        if r["id"] != exclude_id:
+            res[r["inventory_id"]] = res.get(r["inventory_id"], 0) - r["qty"]
+    return {k: round(v, 4) for k, v in res.items() if v > 0.0001}
+
+
+async def goods(force=False):
+    rate = await get_rate()
+    groups = {r["inventory_id"]: r["grp"] for r in db.q("SELECT * FROM groups")}
+    res = reserved()
+    out = []
+    for it in await gf().inventory(force):
+        name = it.get("name", "")
+        cur = it.get("currency") or "UZS"
+        out.append({
+            "id": it["id"], "name": name, "sku": it.get("sku") or "",
+            "qty": fnum(it.get("quantity")), "res": res.get(it["id"], 0), "unit": it.get("unit_name") or "",
+            "price": round(to_usd(it.get("sale_price"), cur, rate), 4),
+            "cost": round(to_usd(it.get("unit_price"), cur, rate), 4),
+            "group": groups.get(it["id"]) or (name.split()[0] if name.split() else "Разное"),
+        })
+    out.sort(key=lambda x: (x["group"].lower(), x["name"].lower()))
+    return out
+
+
+# ---------- xodimlar (menejer, komplektovshik) ----------
+STAFF_ROLE = {"manager": "Менеджер", "picker": "Комплектовщик"}
+
+
+def staff(sid):
+    return db.q1("SELECT * FROM staff WHERE id=? AND active=1", (sid,)) if sid else None
+
+
+def staff_by_name(kind, name):
+    name = (name or "").strip()
+    return db.q1("SELECT * FROM staff WHERE kind=? AND name=? AND active=1 ORDER BY id LIMIT 1", (kind, name)) if name else None
+
+
+def staff_by_phone(phone):
+    p = norm_phone(phone)
+    if not p:
+        return []
+    return [s for s in db.q("SELECT * FROM staff WHERE active=1 AND kind IN ('manager','picker')") if norm_phone(s.get("phone")) == p]

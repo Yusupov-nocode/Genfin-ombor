@@ -8,16 +8,22 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db
-from .core import balance_usd, fnum, get_rate, gf, history_rows, norm_phone, to_usd
+from . import core, flow
+from .core import balance_usd, direction_id, fnum, get_rate, gf, goods, history_rows, norm_phone
 from .genfin import GenfinError
 from .pdf import nakl_pdf
-from .tgbot import bot, unlink
+from .tgbot import bot, unlink, notify_unlinked
 
 STATIC = os.path.join(os.path.dirname(__file__), "..", "static")
 COOKIE = "ombor_session"
 
 app = FastAPI(title="Ombor", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+@app.exception_handler(flow.FlowError)
+async def _flow_err(_, e: flow.FlowError):
+    return JSONResponse({"detail": str(e)}, status_code=400)
+
 
 @app.exception_handler(GenfinError)
 async def _gf_err(_, e: GenfinError):
@@ -93,34 +99,6 @@ def mask(v):
     return (v[:8] + "…" + v[-4:]) if v else ""
 
 
-async def direction_id():
-    name = (db.get_settings().get("direction_name") or "").strip().lower()
-    if not name:
-        return None
-    for d in await gf().directions():
-        if d.get("name", "").strip().lower() == name:
-            return d["id"]
-    return None
-
-
-async def goods(force=False):
-    rate = await get_rate()
-    groups = {r["inventory_id"]: r["grp"] for r in db.q("SELECT * FROM groups")}
-    out = []
-    for it in await gf().inventory(force):
-        name = it.get("name", "")
-        cur = it.get("currency") or "UZS"
-        out.append({
-            "id": it["id"], "name": name, "sku": it.get("sku") or "",
-            "qty": fnum(it.get("quantity")), "unit": it.get("unit_name") or "",
-            "price": round(to_usd(it.get("sale_price"), cur, rate), 4),
-            "cost": round(to_usd(it.get("unit_price"), cur, rate), 4),
-            "group": groups.get(it["id"]) or (name.split()[0] if name.split() else "Разное"),
-        })
-    out.sort(key=lambda x: (x["group"].lower(), x["name"].lower()))
-    return out
-
-
 # ---------- sahifalar ----------
 @app.get("/")
 def index(request: Request):
@@ -178,16 +156,14 @@ async def set_phone(cp_id: int, request: Request, u=Depends(current_user)):
         other = next((c for c in rows if c["id"] != cp_id and norm_phone(c.get("phone")) == phone), None)
         if other:
             raise HTTPException(400, f"Этот номер уже указан у контрагента «{other.get('name', '')}»")
+        st = core.staff_by_phone(phone)
+        if st:
+            raise HTTPException(400, f"Этот номер уже указан у сотрудника «{st[0]['name']}»")
     await gf().update_counterparty(cp_id, {"phone": phone})
     link = db.q1("SELECT * FROM tg_users WHERE counterparty_id=?", (cp_id,))
     if link and link.get("phone") != phone:
         unlink(link["tg_user_id"])  # raqam o'zgardi: eski Telegram akkaunt endi bu mijoz ma'lumotlarini ko'rmasin
-        if bot.status == "ok":
-            try:
-                from .tgbot import tr
-                await bot.send(link["chat_id"], tr(link.get("lang"), "unlinked"), reply_markup={"remove_keyboard": True})
-            except Exception:
-                pass
+        await notify_unlinked(link)
     return {"phone": phone, "tg": bool(link and link.get("phone") == phone)}
 
 
@@ -208,69 +184,58 @@ async def history(cp_id: int, u=Depends(current_user)):
 
 
 # ---------- nakladnoy ----------
+def pick_state(nid):
+    """Komplektovshikka xabar yuborilishi mumkinmi: sending | no_tg | bot_off."""
+    n = db.q1("SELECT picker_id FROM nakls WHERE id=?", (nid,))
+    if not (n and db.q1("SELECT 1 FROM tg_users WHERE staff_id=?", (n["picker_id"],))):
+        return "no_tg"
+    return "sending" if bot.status == "ok" else "bot_off"
+
+
 @app.post("/api/nakl")
 async def create_nakl(request: Request, bg: BackgroundTasks, u=Depends(current_user)):
-    b = await request.json()
-    kind = b.get("kind", "sale")
-    lines = [l for l in b.get("lines", []) if fnum(l.get("qty")) > 0]
-    if not b.get("client_id"):
-        raise HTTPException(400, "Не выбран контрагент")
-    if not lines:
-        raise HTTPException(400, "Накладная пустая")
-    s = db.get_settings()
-    inv = {g["id"]: g for g in await goods()}
-    if kind == "sale":
-        for l in lines:
-            g = inv.get(l.get("inventory_id"))
-            if not g:
-                raise HTTPException(400, f"Товар не найден в genfin: {l.get('name')}")
-            if not u["can_edit_price"] and abs(fnum(l.get("price")) - g["price"]) > 0.005:
-                raise HTTPException(403, "У вас нет права менять цену")
-            if s.get("allow_negative") != "1" and fnum(l.get("qty")) > g["qty"]:
-                raise HTTPException(400, f"Не хватает на складе: {g['name']} (есть {g['qty']:g})")
-    no = str(db.next_counter("nakl_counter"))
-    parts = [f"Накладная № {no}"]
-    for label, key in (("Проект", "project"), ("Менеджер", "manager"), ("Комплектовщик", "picker"), ("Расчёт", "engineer")):
-        if b.get(key):
-            parts.append(f"{label}: {b[key]}")
-    if b.get("comment"):
-        parts.append(b["comment"])
-    payload = {
-        "date": b.get("date") or date.today().isoformat(),
-        "transfer": "we_gave" if kind == "sale" else "they_gave",
-        "counterparty": b["client_id"], "currency": "USD", "description": " | ".join(parts),
-        "items": [{"inventory": l.get("inventory_id"), "name": l["name"], "quantity": f"{fnum(l['qty']):.2f}",
-                   "price": f"{fnum(l['price']):.2f}"} for l in lines],
-    }
-    did = await direction_id()
-    if did:
-        payload["direction"] = did
-    try:
-        ob = await gf().create_obligation(payload)
-    except Exception:
-        # genfin rad etsa, raqam behuda ketmasin
-        if db.get_settings().get("nakl_counter") == str(int(no) + 1):
-            db.set_settings({"nakl_counter": no})
-        raise
-    total = sum(fnum(l["qty"]) * fnum(l["price"]) for l in lines)
-    nid = db.ex("""INSERT INTO nakls(no,date,kind,client_id,client_name,obligation_id,total,currency,project,manager,picker,engineer,calc_id,comment,created_by,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (no, payload["date"], kind, b["client_id"], b.get("client_name", ""), (ob or {}).get("id"), total, "USD",
-                 b.get("project", ""), b.get("manager", ""), b.get("picker", ""), b.get("engineer", ""), b.get("calc_id"),
-                 b.get("comment", ""), u["name"], datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
-    for l in lines:
-        g = inv.get(l.get("inventory_id")) or {}
-        db.ex("INSERT INTO nakl_lines(nakl_id,inventory_id,name,qty,price,cost) VALUES(?,?,?,?,?,?)",
-              (nid, l.get("inventory_id"), l["name"], fnum(l["qty"]), fnum(l["price"]), g.get("cost", 0)))
-    if b.get("calc_id") and kind == "sale":
-        db.ex("UPDATE calcs SET status='sold', nakl_no=? WHERE id=?", (no, b["calc_id"]))
-    if b.get("project") and not db.q1("SELECT 1 FROM projects WHERE name=? AND active=1", (b["project"],)):
-        db.ex("INSERT INTO projects(name,client_id) VALUES(?,?)", (b["project"], b["client_id"]))
-    tg = "none"
-    if kind == "sale" and db.q1("SELECT 1 FROM tg_users WHERE counterparty_id=?", (b["client_id"],)):
-        tg = "sending" if bot.status == "ok" else "bot_off"
-        bg.add_task(bot.send_nakl, nid)   # javobni kutib o'tirmaymiz: PDF va Telegram fon rejimida
-    return {"id": nid, "no": no, "obligation_id": (ob or {}).get("id"), "total": total, "tg": tg}
+    """Nakladnoy yig'ishga yuboriladi. genfin'ga komplektovshik tasdiqlagandan keyin yoziladi."""
+    nid = await flow.create(await request.json(), u)
+    bg.add_task(bot.send_pick, nid)
+    n = db.q1("SELECT id,no,total,picker FROM nakls WHERE id=?", (nid,))
+    return dict(n, pick=pick_state(nid))
+
+
+@app.put("/api/nakl/{nid}")
+async def update_nakl(nid: int, request: Request, bg: BackgroundTasks, u=Depends(current_user)):
+    old = await flow.update(nid, await request.json(), u)
+    bg.add_task(bot.send_pick, nid, old)
+    n = db.q1("SELECT id,no,total,picker FROM nakls WHERE id=?", (nid,))
+    return dict(n, pick=pick_state(nid))
+
+
+@app.post("/api/nakl/{nid}/cancel")
+async def cancel_nakl(nid: int, bg: BackgroundTasks, u=Depends(current_user)):
+    old = flow.cancel(nid, u)
+    bg.add_task(bot.pick_cancelled, old)
+    return {"ok": True}
+
+
+@app.post("/api/nakl/{nid}/post")
+async def post_nakl(nid: int, u=Depends(admin_user)):
+    """Administrator komplektovshik o'rniga qo'lda o'tkazadi (masalan, u botga ulanmagan bo'lsa)."""
+    n = await flow.post(nid, by=u["name"] + " (вручную)")
+    return {"id": n["id"], "no": n["no"], "total": n["total"]}
+
+
+@app.get("/api/pending")
+def pending(u=Depends(current_user)):
+    """Yig'ilayotgan nakladnoylar va oxirgi o'tkazilganlar."""
+    rows = db.q("SELECT * FROM nakls WHERE status='pending' ORDER BY id DESC")
+    done = db.q("SELECT * FROM nakls WHERE status IN ('done','cancelled') AND parent_id IS NULL AND posted_at IS NOT NULL "
+                "ORDER BY posted_at DESC LIMIT 30")
+    tg = {r["staff_id"] for r in db.q("SELECT staff_id FROM tg_users WHERE staff_id IS NOT NULL")}
+    for r in rows + done:
+        r["lines"] = db.q("SELECT inventory_id,name,qty,price FROM nakl_lines WHERE nakl_id=? ORDER BY id", (r["id"],))
+        r["buys"] = db.q("SELECT inventory_id,name,qty,price,supplier_id,supplier_name FROM nakl_buys WHERE nakl_id=? ORDER BY id", (r["id"],))
+        r["picker_tg"] = r.get("picker_id") in tg
+        r["mine"] = u["role"] == "admin" or r.get("created_by_id") == u["id"]
+    return {"pending": rows, "done": done, "bot": bot.status}
 
 
 @app.get("/api/nakl/{nid}")
@@ -278,7 +243,7 @@ def get_nakl(nid: int, u=Depends(current_user)):
     n = db.q1("SELECT * FROM nakls WHERE id=?", (nid,))
     if not n:
         raise HTTPException(404, "Не найдено")
-    n["lines"] = db.q("SELECT name,qty,price FROM nakl_lines WHERE nakl_id=?", (nid,))
+    n["lines"] = db.q("SELECT name,qty,price FROM nakl_lines WHERE nakl_id=? ORDER BY id", (nid,))
     n["settings"] = {k: v for k, v in db.get_settings().items() if k.startswith(("firm_", "print_"))}
     return n
 
@@ -288,7 +253,7 @@ async def nakl_pdf_api(nid: int, u=Depends(current_user)):
     n = db.q1("SELECT * FROM nakls WHERE id=?", (nid,))
     if not n:
         raise HTTPException(404, "Не найдено")
-    lines = db.q("SELECT name,qty,price FROM nakl_lines WHERE nakl_id=?", (nid,))
+    lines = db.q("SELECT name,qty,price FROM nakl_lines WHERE nakl_id=? ORDER BY id", (nid,))
     try:
         bal = await balance_usd(n["client_id"])
     except Exception:
@@ -299,7 +264,7 @@ async def nakl_pdf_api(nid: int, u=Depends(current_user)):
 
 @app.get("/api/nakls")
 def list_nakls(date_from: str = "", date_to: str = "", u=Depends(current_user)):
-    return db.q("SELECT * FROM nakls WHERE date>=? AND date<=? ORDER BY id DESC LIMIT 500",
+    return db.q("SELECT * FROM nakls WHERE date>=? AND date<=? AND COALESCE(status,'done')='done' ORDER BY id DESC LIMIT 500",
                 (date_from or "0000", date_to or "9999"))
 
 
@@ -310,10 +275,10 @@ def reports(mode: str = "day", day: str = "", month: str = "", manager: str = ""
         raise HTTPException(403, "Нет доступа к отчётам")
     if mode == "month":
         m = month or date.today().strftime("%Y-%m")
-        rows = db.q("SELECT * FROM nakls WHERE substr(date,1,7)=? ORDER BY date", (m,))
+        rows = db.q("SELECT * FROM nakls WHERE substr(date,1,7)=? AND COALESCE(status,'done')='done' ORDER BY date", (m,))
     else:
         d = day or date.today().isoformat()
-        rows = db.q("SELECT * FROM nakls WHERE date=? ORDER BY id", (d,))
+        rows = db.q("SELECT * FROM nakls WHERE date=? AND COALESCE(status,'done')='done' ORDER BY id", (d,))
     if manager:
         rows = [r for r in rows if r["manager"] == manager]
     for r in rows:
@@ -367,27 +332,8 @@ async def calc_status(cid: int, request: Request, u=Depends(current_user)):
     return {"ok": True}
 
 
-# ---------- xarid so'rovlari ----------
-@app.post("/api/purchase-requests")
-async def purchase_requests(request: Request, u=Depends(current_user)):
-    b = await request.json()
-    n = 0
-    for r in b.get("rows", []):
-        if fnum(r.get("qty")) > 0:
-            db.ex("INSERT INTO purchase_reqs(date,inventory_id,name,qty,supplier,price,client_name,created_by) VALUES(?,?,?,?,?,?,?,?)",
-                  (date.today().isoformat(), r.get("inventory_id"), r.get("name"), fnum(r["qty"]), r.get("supplier", ""),
-                   fnum(r.get("price")), b.get("client_name", ""), u["name"]))
-            n += 1
-    return {"saved": n}
-
-
-@app.get("/api/purchase-requests")
-def purchase_list(u=Depends(current_user)):
-    return db.q("SELECT * FROM purchase_reqs ORDER BY id DESC LIMIT 300")
-
-
 # ---------- sozlamalar ----------
-EDITABLE = set(db.DEFAULTS) - {"nakl_counter", "calc_counter"} | {"api_url", "api_key", "tg_token"}
+EDITABLE = set(db.DEFAULTS) - {"nakl_counter", "calc_counter", "allow_negative"} | {"api_url", "api_key", "tg_token"}
 
 
 @app.get("/api/settings")
@@ -397,8 +343,9 @@ async def get_settings(u=Depends(admin_user)):
     s["tg_token"] = mask(s.get("tg_token") or "")
     s["api_url"] = s.get("api_url") or os.environ.get("GENFIN_API_URL", "https://genfin.upgrow.uz/api")
     return {"settings": s, "tg": bot.info(),
-            "tg_users": db.q("SELECT tg_user_id,tg_name,lang,counterparty_id,cp_name,phone,linked_at FROM tg_users "
-                             "WHERE counterparty_id IS NOT NULL ORDER BY cp_name"),
+            "tg_users": db.q("SELECT t.tg_user_id,t.tg_name,t.lang,t.counterparty_id,COALESCE(s.name,t.cp_name) AS cp_name,"
+                             "t.phone,t.linked_at,t.role FROM tg_users t LEFT JOIN staff s ON s.id=t.staff_id "
+                             "WHERE t.counterparty_id IS NOT NULL OR t.staff_id IS NOT NULL ORDER BY t.role IS NOT NULL DESC, cp_name"),
             "users": db.q("SELECT id,username,name,role,can_edit_price,can_reports,active FROM users ORDER BY id"),
             "staff": db.q("SELECT * FROM staff WHERE active=1 ORDER BY kind,name"),
             "projects": db.q("SELECT * FROM projects WHERE active=1 ORDER BY name")}
@@ -428,14 +375,9 @@ async def tg_info(u=Depends(admin_user)):
 @app.delete("/api/tg/users/{tg_user_id}")
 async def tg_unlink(tg_user_id: int, u=Depends(admin_user)):
     link = db.q1("SELECT * FROM tg_users WHERE tg_user_id=?", (tg_user_id,))
-    if link and link.get("counterparty_id"):
+    if link and (link.get("counterparty_id") or link.get("staff_id")):
         unlink(tg_user_id)
-        if bot.status == "ok":
-            try:
-                from .tgbot import tr
-                await bot.send(link["chat_id"], tr(link.get("lang"), "unlinked"), reply_markup={"remove_keyboard": True})
-            except Exception:
-                pass
+        await notify_unlinked(link)
     return {"ok": True}
 
 
@@ -446,17 +388,63 @@ async def check(u=Depends(admin_user)):
     return info
 
 
+async def check_staff_phone(phone, sid=None):
+    """Bitta raqam faqat bitta odamda: boshqa xodimda ham, genfin kontragentida ham bo'lmasin."""
+    for st in core.staff_by_phone(phone):
+        if st["id"] != sid:
+            raise HTTPException(400, f"Этот номер уже указан у сотрудника «{st['name']}»")
+    cps = await core.find_by_phone(phone, force=True)
+    if cps:
+        raise HTTPException(400, f"Этот номер уже указан у контрагента «{cps[0].get('name', '')}»")
+
+
+async def staff_unlink(sid):
+    for link in db.q("SELECT * FROM tg_users WHERE staff_id=?", (sid,)):
+        unlink(link["tg_user_id"])
+        await notify_unlinked(link)
+
+
 @app.post("/api/staff")
 async def add_staff(request: Request, u=Depends(admin_user)):
     b = await request.json()
-    if b.get("kind") not in ("manager", "picker", "engineer", "supplier") or not b.get("name", "").strip():
+    name = (b.get("name") or "").strip()
+    if b.get("kind") not in ("manager", "picker") or not name:
         raise HTTPException(400, "Неверные данные")
-    return {"id": db.ex("INSERT INTO staff(kind,name) VALUES(?,?)", (b["kind"], b["name"].strip()))}
+    if core.staff_by_name(b["kind"], name):
+        raise HTTPException(400, "Сотрудник с таким именем уже есть")
+    raw = (b.get("phone") or "").strip()
+    phone = norm_phone(raw)
+    if raw and not phone:
+        raise HTTPException(400, "Неверный номер телефона")
+    if phone:
+        await check_staff_phone(phone)
+    return {"id": db.ex("INSERT INTO staff(kind,name,phone) VALUES(?,?,?)", (b["kind"], name, phone))}
+
+
+@app.put("/api/staff/{sid}")
+async def edit_staff(sid: int, request: Request, u=Depends(admin_user)):
+    st = core.staff(sid)
+    if not st:
+        raise HTTPException(404, "Не найдено")
+    b = await request.json()
+    raw = (b.get("phone") or "").strip()
+    phone = norm_phone(raw)
+    if raw and not phone:
+        raise HTTPException(400, "Неверный номер телефона")
+    if phone:
+        await check_staff_phone(phone, sid)
+    db.ex("UPDATE staff SET phone=? WHERE id=?", (phone, sid))
+    if phone != (st.get("phone") or ""):
+        await staff_unlink(sid)   # raqam o'zgardi: eski Telegram akkaunt uziladi
+    return {"phone": phone}
 
 
 @app.delete("/api/staff/{sid}")
-def del_staff(sid: int, u=Depends(admin_user)):
+async def del_staff(sid: int, u=Depends(admin_user)):
+    if db.q1("SELECT 1 FROM nakls WHERE status='pending' AND picker_id=?", (sid,)):
+        raise HTTPException(400, "У комплектовщика есть несобранные накладные — сначала передайте их другому")
     db.ex("UPDATE staff SET active=0 WHERE id=?", (sid,))
+    await staff_unlink(sid)
     return {"ok": True}
 
 
@@ -478,7 +466,7 @@ def del_project(pid: int, u=Depends(admin_user)):
 @app.post("/api/users")
 async def save_user(request: Request, u=Depends(admin_user)):
     b = await request.json()
-    role = b.get("role") if b.get("role") in ("admin", "manager", "engineer") else "manager"
+    role = b.get("role") if b.get("role") in ("admin", "manager") else "manager"
     if b.get("id"):
         uid = int(b["id"])
         db.ex("UPDATE users SET name=?,role=?,can_edit_price=?,can_reports=?,active=? WHERE id=?",

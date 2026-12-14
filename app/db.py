@@ -36,10 +36,22 @@ CREATE TABLE IF NOT EXISTS purchase_reqs(
 CREATE TABLE IF NOT EXISTS tg_users(
   tg_user_id INTEGER PRIMARY KEY, chat_id INTEGER, tg_name TEXT, lang TEXT,
   counterparty_id INTEGER UNIQUE, cp_name TEXT, phone TEXT, linked_at TEXT);
+CREATE TABLE IF NOT EXISTS nakl_buys(
+  id INTEGER PRIMARY KEY, nakl_id INTEGER, inventory_id INTEGER, name TEXT, qty REAL, price REAL,
+  supplier_id INTEGER, supplier_name TEXT, posted_nakl_id INTEGER);
 """
 
 # Eski bazaga keyin qo'shilgan ustunlar: (jadval, ustun, turi)
-MIGRATIONS = [("nakls", "tg_status", "TEXT")]
+MIGRATIONS = [
+    ("nakls", "tg_status", "TEXT"),
+    # yig'ish jarayoni: status = pending (yig'ilmoqda) | done (genfin'da o'tgan) | cancelled; NULL = eski, o'tgan
+    ("nakls", "status", "TEXT"), ("nakls", "picker_id", "INTEGER"), ("nakls", "manager_id", "INTEGER"),
+    ("nakls", "created_by_id", "INTEGER"), ("nakls", "parent_id", "INTEGER"), ("nakls", "posted_at", "TEXT"),
+    ("nakls", "posted_by", "TEXT"), ("nakls", "post_error", "TEXT"), ("nakls", "pick_chat", "INTEGER"),
+    ("nakls", "pick_msg", "INTEGER"), ("nakls", "pick_status", "TEXT"),
+    ("staff", "phone", "TEXT"),
+    ("tg_users", "staff_id", "INTEGER"), ("tg_users", "role", "TEXT"),
+]
 
 DEFAULTS = {
     "direction_name": "AURATON",
