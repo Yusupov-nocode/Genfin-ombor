@@ -296,7 +296,7 @@ async def get_settings(u=Depends(admin_user)):
                              "WHERE t.counterparty_id IS NOT NULL OR t.staff_id IS NOT NULL ORDER BY t.role IS NOT NULL DESC, cp_name"),
             "users": db.q("SELECT id,username,name,role,can_edit_price,can_reports,active FROM users ORDER BY id"),
             "staff": db.q("SELECT * FROM staff WHERE active=1 ORDER BY kind,name"),
-            "projects": db.q("SELECT * FROM projects WHERE active=1 ORDER BY name")}
+            "projects": db.q("SELECT * FROM projects WHERE active=1 ORDER BY name")}   # mijoz nomi brauzerda qo'shiladi
 
 
 @app.put("/api/settings")
@@ -400,9 +400,14 @@ async def del_staff(sid: int, u=Depends(admin_user)):
 async def add_project(request: Request, u=Depends(current_user)):
     b = await request.json()
     name = (b.get("name") or "").strip()
+    cid = b.get("client_id")
     if not name:
         raise HTTPException(400, "Пустое название")
-    return {"id": db.ex("INSERT INTO projects(name,client_id) VALUES(?,?)", (name, b.get("client_id")))}
+    if not cid:
+        raise HTTPException(400, "Не выбран контрагент")
+    if db.q1("SELECT 1 FROM projects WHERE client_id=? AND lower(name)=lower(?) AND active=1", (cid, name)):
+        raise HTTPException(400, "Такой проект у клиента уже есть")
+    return {"id": db.ex("INSERT INTO projects(name,client_id) VALUES(?,?)", (name, cid))}
 
 
 @app.delete("/api/projects/{pid}")

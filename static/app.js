@@ -141,7 +141,7 @@ function renderHead() {
   if (S.view !== 'nakl') { $('naklhead').innerHTML = ''; return; }
   const d = draft();
   if (!d) { $('naklhead').innerHTML = '<div class="cname">Выберите контрагента</div>'; return; }
-  const projs = S.projects.filter((p) => !p.client_id || p.client_id === S.client).map((p) => p.name);
+  const projs = S.projects.filter((p) => p.client_id === S.client).map((p) => p.name);   // loyiha faqat o'z mijozida
   if (d.project && !projs.includes(d.project)) projs.unshift(d.project);
   const cl = S.clients.find((c) => c.id === S.client) || {};
   $('naklhead').innerHTML = `<div class="cname">${esc(cl.name || '')}
@@ -357,7 +357,7 @@ function viewSet() {
     </tbody></table><div style="padding:4px 8px"><button class="btn" data-act="uedit" data-id="">+ Добавить пользователя</button></div></section>
   <section><h3>Справочники</h3><div class="row">
     ${staffBox('manager', 'Менеджеры')}${staffBox('picker', 'Комплектовщики')}
-    <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => `<span class="chip">${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
+    <span>Проекты</span><div class="chips">${(S.set.projects || []).map((p) => ({ ...p, cn: clientName(p.client_id) || 'без клиента' })).sort((a, b) => a.cn.localeCompare(b.cn) || a.name.localeCompare(b.name)).map((p) => `<span class="chip" title="Клиент: ${esc(p.cn)}"><span style="color:#666">${esc(p.cn)}:</span> ${esc(p.name)} <button class="del" data-act="pdel" data-id="${p.id}" aria-label="Удалить ${esc(p.name)}">×</button></span>`).join('') || '<span style="color:#888">создаются из накладной</span>'}</div>
   </div></section>
   <section class="full"><h3>Telegram-бот для клиентов и сотрудников</h3><div class="row">
     <span>Токен бота</span><input type="password" data-s="tg_token" value="${v('tg_token')}" placeholder="получите у @BotFather и вставьте сюда" autocomplete="off">

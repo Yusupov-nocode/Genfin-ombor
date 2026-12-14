@@ -110,7 +110,7 @@ async def create(b: dict, u: dict) -> int:
                  b.get("project", ""), p["manager"]["name"] if p["manager"] else "", p["picker"]["name"], b.get("comment", ""),
                  u["name"], now(), "pending", p["picker"]["id"], p["manager"]["id"] if p["manager"] else None, u["id"]))
     _save_lines(nid, p)
-    if b.get("project") and not db.q1("SELECT 1 FROM projects WHERE name=? AND active=1", (b["project"],)):
+    if b.get("project") and not db.q1("SELECT 1 FROM projects WHERE client_id=? AND name=? AND active=1", (b["client_id"], b["project"])):
         db.ex("INSERT INTO projects(name,client_id) VALUES(?,?)", (b["project"], b["client_id"]))
     return nid
 
