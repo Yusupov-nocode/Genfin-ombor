@@ -168,6 +168,7 @@ function renderHead() {
 
 /* ============ ko'rinishlar ============ */
 function renderView() {
+  $('view').style.zoom = '';
   if (S.view === 'nakl') return viewNakl();
   if (S.view === 'hist') return viewHist();
   if (S.view === 'rep') return viewRep();
@@ -331,6 +332,10 @@ const PAYK = { advance: 'Аванс', salary: 'Зарплата' };
 const HIDE = { all: localStorage.getItem('sal_hide') !== '0', open: new Set(JSON.parse(localStorage.getItem('sal_open') || '[]')) };
 const hideSave = () => { localStorage.setItem('sal_hide', HIDE.all ? '1' : '0'); localStorage.setItem('sal_open', JSON.stringify([...HIDE.open])); };
 const isHid = (eid) => HIDE.all && !HIDE.open.has(eid);
+/* ZARPLATA bo'limi o'lchami (A− / A+), brauzerda saqlanadi */
+const SALZ = [1, 1.15, 1.3, 1.5, 1.75];
+let salZ = Math.min(SALZ.length - 1, Math.max(0, +(localStorage.getItem('sal_zoom') ?? 2) || 0));
+const zoomBox = () => `<span class="zbox"><button class="btn" data-act="szoom" data-d="-1" ${salZ ? '' : 'disabled'} title="Мельче" aria-label="Уменьшить шрифт">A−</button><button class="btn" data-act="szoom" data-d="1" ${salZ < SALZ.length - 1 ? '' : 'disabled'} title="Крупнее" aria-label="Увеличить шрифт">A+</button></span>`;
 const MASK = '<span class="mask">••••••</span>';
 const EYE = (off) => `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M3 3l18 18"/>' : ''}</svg>`;
 const eyeBtn = (act, hid, id, label) => `<button class="btn eye noprint ${hid ? 'on' : ''}" data-act="${act}" ${id ? `data-id="${id}"` : ''} title="${hid ? 'Показать суммы' : 'Скрыть суммы'}${label ? ': ' + esc(label) : ''}" aria-label="${hid ? 'Показать суммы' : 'Скрыть суммы'}${label ? ': ' + esc(label) : ''}">${EYE(hid)}</button>`;
@@ -352,7 +357,8 @@ function viewSal() {
   if (!W.data) { $('view').innerHTML = '<div class="empty">Загрузка…</div>'; return loadSal(); }
   const D = W.data, T = D.total;
   const tm = (v) => HIDE.all ? MASK : som(v);
-  $('view').innerHTML = `<div class="bar noprint"><b>Зарплата</b>${eyeBtn('shide', HIDE.all)}
+  $('view').style.zoom = SALZ[salZ];
+  $('view').innerHTML = `<div class="bar noprint"><b>Зарплата</b>${eyeBtn('shide', HIDE.all)}${zoomBox()}
     <label>Месяц: <input type="month" data-ch="smonth" value="${W.month}"></label>
     ${D.fired ? `<label><input type="checkbox" data-ch="sfired" ${W.fired ? 'checked' : ''}> показать уволенных (${D.fired})</label>` : ''}
     <span style="flex:1"></span><button class="btn pri" data-act="enew">+ Сотрудник</button><button class="btn" data-act="rprint">Печать</button><button class="btn" data-act="scsv" ${D.rows.length ? '' : 'disabled'}>Excel (CSV)</button></div>
@@ -368,7 +374,8 @@ function viewSal() {
 function viewCard() {
   const W = S.sal, C = W.card, e = C.emp, M = C.month;
   const h = isHid(e.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v);
-  $('view').innerHTML = `<div class="bar noprint"><button class="btn" data-act="eback">← Назад к списку</button>${eyeBtn(HIDE.all ? 'ehide' : 'shide', h, HIDE.all ? e.id : 0, e.name)}
+  $('view').style.zoom = SALZ[salZ];
+  $('view').innerHTML = `<div class="bar noprint"><button class="btn" data-act="eback">← Назад к списку</button>${eyeBtn(HIDE.all ? 'ehide' : 'shide', h, HIDE.all ? e.id : 0, e.name)}${zoomBox()}
     <label>Месяц: <input type="month" data-ch="smonth" value="${W.month}"></label><span style="flex:1"></span><button class="btn" data-act="rprint">Печать</button></div>
   <div class="card">
     <section class="cinfo">
@@ -646,6 +653,7 @@ const ACT = {
   // ish haqi
   enew: () => empModal(null),
   eopen: (el) => { S.sal.emp = +el.dataset.id; S.sal.card = null; viewSal(); },
+  szoom: (el) => { salZ = Math.min(SALZ.length - 1, Math.max(0, salZ + +el.dataset.d)); localStorage.setItem('sal_zoom', salZ); viewSal(); },
   shide: () => { HIDE.all = !HIDE.all; HIDE.open.clear(); hideSave(); viewSal(); },
   ehide: (el) => { const id = +el.dataset.id; HIDE.open.has(id) ? HIDE.open.delete(id) : HIDE.open.add(id); hideSave(); viewSal(); },
   eback: () => { S.sal.emp = null; S.sal.card = null; S.sal.data = null; viewSal(); },
