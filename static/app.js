@@ -357,8 +357,8 @@ function viewSal() {
     ${D.fired ? `<label><input type="checkbox" data-ch="sfired" ${W.fired ? 'checked' : ''}> показать уволенных (${D.fired})</label>` : ''}
     <span style="flex:1"></span><button class="btn pri" data-act="enew">+ Сотрудник</button><button class="btn" data-act="rprint">Печать</button><button class="btn" data-act="scsv" ${D.rows.length ? '' : 'disabled'}>Excel (CSV)</button></div>
   <h3 class="onlyprint">Ведомость зарплаты — ${monthName(W.month)}</h3>
-  <div class="tbl" style="border:0"><table class="g auto sal"><thead><tr><th>Фамилия</th><th>Имя</th><th>Должность</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
-  ${D.rows.map((r) => { const h = isHid(r.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v); return `<tr class="${r.active ? '' : 'fired'}"><td>${HIDE.all ? eyeBtn('ehide', h, r.id, r.name) + ' ' : ''}<button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.last_name || '')}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td><td><button class="link" data-act="eopen" data-id="${r.id}">${esc(r.first_name || '')}</button></td>
+  <div class="tbl" style="border:0"><table class="g sal"><colgroup><col style="width:17%"><col style="width:14%"><col style="width:11%">${'<col>'.repeat(7)}</colgroup><thead><tr><th>Имя</th><th>Фамилия</th><th>Должность</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
+  ${D.rows.map((r) => { const h = isHid(r.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v); return `<tr class="${r.active ? '' : 'fired'}"><td>${HIDE.all ? eyeBtn('ehide', h, r.id, r.name) : '<span class="eye-ph"></span>'} <button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.first_name || '')}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td><td><button class="link" data-act="eopen" data-id="${r.id}">${esc(r.last_name || '')}</button></td>
     <td>${esc(r.position || '')}</td><td class="r">${m(r.base)}</td><td class="r">${m(r.kpi, 1)}</td><td class="r">${r.fine && !h ? `<span class="bad">${som(r.fine)}</span>` : m(r.fine, 1)}</td>
     <td class="r"><b>${m(r.accrued)}</b></td><td class="r">${m(r.advance, 1)}</td><td class="r">${m(r.paid, 1)}</td><td class="r"><b class="${h ? '' : r.rest < -0.5 ? 'bad' : r.rest > 0.5 ? '' : 'ok'}">${m(r.rest)}</b></td></tr>`; }).join('')
     || `<tr><td colspan="10" class="empty">Сотрудников нет. Нажмите «+ Сотрудник».</td></tr>`}
@@ -390,11 +390,11 @@ function viewCard() {
       </div>
       <div class="msum"><div>Начислено<b>${m(M.accrued)}</b></div><div>Аванс<b>${m(M.advance)}</b></div><div>Выплачено<b>${m(M.paid)}</b></div><div>Остаток<b class="${h ? '' : M.rest < -0.5 ? 'bad' : M.rest > 0.5 ? '' : 'ok'}">${m(M.rest)}</b></div></div>
       <div style="display:flex;gap:6px;align-items:center;margin:10px 0 4px" class="noprint"><b>Выплаты за ${monthName(W.month).toLowerCase()}</b><span style="flex:1"></span><button class="btn" data-act="padd" data-k="advance">+ Аванс</button><button class="btn" data-act="padd" data-k="salary" data-v="${Math.max(0, Math.round(M.rest))}">+ Зарплата</button></div>
-      <table class="g auto"><thead><tr><th>Дата</th><th>Тип</th><th class="r">Сумма</th><th>Комментарий</th><th class="noprint"></th></tr></thead><tbody>
+      <table class="g fix"><colgroup><col style="width:13%"><col style="width:13%"><col style="width:18%"><col><col style="width:64px"></colgroup><thead><tr><th>Дата</th><th>Тип</th><th class="r">Сумма</th><th>Комментарий</th><th class="noprint"></th></tr></thead><tbody>
       ${C.pays.map((p) => `<tr><td>${esc(p.date.split('-').reverse().join('.'))}</td><td>${PAYK[p.kind]}</td><td class="r">${m(p.amount)}</td><td>${esc(p.note || '')}</td><td class="c noprint"><button class="btn ed" data-act="pedit2" data-id="${p.id}">✎</button> <button class="del" data-act="pdel2" data-id="${p.id}" aria-label="Удалить выплату">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Выплат за этот месяц нет</td></tr>'}
       </tbody></table>
       <h4>По месяцам</h4>
-      <table class="g auto"><thead><tr><th>Месяц</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
+      <table class="g fix"><colgroup><col style="width:16%">${'<col>'.repeat(7)}</colgroup><thead><tr><th>Месяц</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
       ${C.history.map((x) => `<tr class="${x.month === W.month ? 'cur' : ''}"><td><button class="link" data-act="emonth" data-m="${x.month}">${monthName(x.month)}</button></td><td class="r">${m(x.base)}</td><td class="r">${m(x.kpi, 1)}</td><td class="r">${m(x.fine, 1)}</td><td class="r"><b>${m(x.accrued)}</b></td><td class="r">${m(x.advance, 1)}</td><td class="r">${m(x.paid, 1)}</td><td class="r ${!h && x.rest < -0.5 ? 'bad' : ''}">${m(x.rest)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Пока нет данных</td></tr>'}
       </tbody></table>
     </section>
@@ -404,8 +404,8 @@ function empModal(e) {
   const isNew = !e; e = e || { last_name: '', first_name: '', position: '', phone: '', hired: '', note: '' };
   const C = S.sal.card;
   modal(`<h3>${isNew ? 'Новый сотрудник' : 'Сотрудник: ' + esc(e.name)}</h3>
-  <div class="row"><span>Фамилия *</span><input id="e_last" value="${esc(e.last_name || '')}" autocomplete="off"></div>
   <div class="row"><span>Имя *</span><input id="e_first" value="${esc(e.first_name || '')}" autocomplete="off"></div>
+  <div class="row"><span>Фамилия *</span><input id="e_last" value="${esc(e.last_name || '')}" autocomplete="off"></div>
   <div class="row"><span>Должность</span><input id="e_pos" value="${esc(e.position || '')}" list="e_poslist"><datalist id="e_poslist">${[...new Set(((S.sal.data && S.sal.data.rows) || []).map((r) => r.position).filter(Boolean))].map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
   <div class="row"><span>Телефон</span><input id="e_phone" value="${esc(e.phone || '')}" placeholder="+998 90 123 45 67" inputmode="tel"></div>
   <div class="row"><span>Дата приёма</span><input id="e_hired" type="date" value="${esc(e.hired || '')}"></div>
@@ -413,7 +413,7 @@ function empModal(e) {
   ${isNew ? '' : `<div class="row"><span>Новый оклад действует с</span><input id="e_from" type="month" value="${S.sal.month}"></div><div style="color:#666;margin:-2px 0 6px">Если оклад изменился, прошлые месяцы считаются по старому окладу.</div>`}
   <div class="row"><span>Примечание</span><input id="e_note" value="${esc(e.note || '')}"></div>
   <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="esave">Сохранить</button></div>`);
-  setTimeout(() => $('e_last') && $('e_last').focus(), 0);
+  setTimeout(() => $('e_first') && $('e_first').focus(), 0);
 }
 function payModal(p, kind, val) {
   const isNew = !p; p = p || { kind, amount: val || '', date: today(), month: S.sal.month, note: '' };
@@ -479,7 +479,7 @@ async function cropSave() {
 }
 function salCSV() {
   const D = S.sal.data;
-  const rows = [['Фамилия', 'Имя', 'Должность', 'Оклад', 'KPI', 'Штраф', 'Начислено', 'Аванс', 'Выплачено', 'Остаток'], ...D.rows.map((r) => [r.last_name || '', r.first_name || '', r.position || '', r.base, r.kpi, r.fine, r.accrued, r.advance, r.paid, r.rest].map((v) => typeof v === 'number' ? String(Math.round(v)) : v))];
+  const rows = [['Имя', 'Фамилия', 'Должность', 'Оклад', 'KPI', 'Штраф', 'Начислено', 'Аванс', 'Выплачено', 'Остаток'], ...D.rows.map((r) => [r.first_name || '', r.last_name || '', r.position || '', r.base, r.kpi, r.fine, r.accrued, r.advance, r.paid, r.rest].map((v) => typeof v === 'number' ? String(Math.round(v)) : v))];
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   a.download = `zarplata_${S.sal.month}.csv`; a.click();
@@ -654,8 +654,8 @@ const ACT = {
   esave: async () => {
     const C = S.sal.card; const isNew = !S.sal.emp || !C || !$('e_from');
     const last = $('e_last').value.trim(), first = $('e_first').value.trim();
-    if (!last) { toast('Укажите фамилию', true); return $('e_last').focus(); }
     if (!first) { toast('Укажите имя', true); return $('e_first').focus(); }
+    if (!last) { toast('Укажите фамилию', true); return $('e_last').focus(); }
     const b = { last_name: last, first_name: first, position: $('e_pos').value, phone: $('e_phone').value, hired: $('e_hired').value, note: $('e_note').value, salary: $('e_sal').value };
     if (!isNew) b.salary_from = $('e_from').value;
     try {

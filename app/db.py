@@ -94,8 +94,10 @@ def db():
         for eid, name in _conn.execute("SELECT id,name FROM employees WHERE last_name IS NULL").fetchall():
             w = (name or "").split()
             last, first = (w[0] if w else ""), (w[1] if len(w) > 1 else "")
-            _conn.execute("UPDATE employees SET last_name=?, first_name=?, name=? WHERE id=?",
-                          (last, first, f"{last} {first}".strip(), eid))
+            _conn.execute("UPDATE employees SET last_name=?, first_name=? WHERE id=?", (last, first, eid))
+        # ko'rsatiladigan ism: avval ism, keyin familiya
+        _conn.execute("UPDATE employees SET name=TRIM(COALESCE(first_name,'')||' '||COALESCE(last_name,'')) "
+                      "WHERE last_name IS NOT NULL AND name IS NOT TRIM(COALESCE(first_name,'')||' '||COALESCE(last_name,''))")
         for k, v in DEFAULTS.items():
             _conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
         _conn.commit()

@@ -71,11 +71,11 @@ def clean(b, partial=False):
     if "last_name" in b or "first_name" in b or not partial:
         last = re.sub(r"\s+", " ", (b.get("last_name") or "")).strip()
         first = re.sub(r"\s+", " ", (b.get("first_name") or "")).strip()
-        if not last:
-            raise HTTPException(400, "Укажите фамилию")
         if not first:
             raise HTTPException(400, "Укажите имя")
-        out.update(last_name=last, first_name=first, name=f"{last} {first}")
+        if not last:
+            raise HTTPException(400, "Укажите фамилию")
+        out.update(last_name=last, first_name=first, name=f"{first} {last}")
     if "position" in b:
         out["position"] = (b.get("position") or "").strip()
     if "phone" in b:
@@ -104,7 +104,7 @@ def clean(b, partial=False):
 def salary_list(month: str = "", fired: int = 0):
     month = check_month(month)
     rows = []
-    for e in db.q("SELECT id,name,last_name,first_name,position,phone,hired,active,photo_v,(photo IS NOT NULL) AS has_photo FROM employees ORDER BY active DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE"):
+    for e in db.q("SELECT id,name,last_name,first_name,position,phone,hired,active,photo_v,(photo IS NOT NULL) AS has_photo FROM employees ORDER BY active DESC, first_name COLLATE NOCASE, last_name COLLATE NOCASE"):
         if not e["active"] and not fired:
             continue
         first = db.q1("SELECT MIN(from_month) m FROM emp_salary WHERE emp_id=?", (e["id"],))["m"]

@@ -113,7 +113,7 @@ tr.cur td{background:#E5F1FB}
 label.btn{display:inline-block}
 .onlyprint{display:none}
 @media print{.onlyprint{display:block;margin:4px 8px}.tabs,.titlebar,.left,.split{display:none!important}.card{display:block;overflow:visible}.card section{margin-bottom:8px;border:0}}
-.btn.eye{display:inline-flex;align-items:center;justify-content:center;padding:2px 5px;line-height:1;vertical-align:middle;color:#1A1A60}
+.btn.eye{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:22px;padding:0;line-height:1;vertical-align:middle;color:#1A1A60}
 .btn.eye.on{color:#888}
 .mask{color:#999;letter-spacing:1px}
 .mgrid.hidm input:not(:focus){filter:blur(5px)}
@@ -122,3 +122,6 @@ label.btn{display:inline-block}
 .crop img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}
 .crop::after{content:"";position:absolute;inset:0;border:2px solid rgba(255,255,255,.85);pointer-events:none}
 .crop_z{display:flex;align-items:center;gap:8px;justify-content:center}.crop_z input{width:220px}
+table.sal,table.g.fix{table-layout:fixed}
+.eye-ph{display:inline-block;width:28px;height:22px;vertical-align:middle}
+table.sal td .link{max-width:calc(100% - 34px);overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
