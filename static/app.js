@@ -327,6 +327,13 @@ function viewRep() {
 const som = (n) => fmt(n, 0);
 const monthName = (m) => { const [y, mm] = m.split('-'); return ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'][+mm - 1] + ' ' + y; };
 const PAYK = { advance: 'Аванс', salary: 'Зарплата' };
+/* summalarni yashirish: umumiy ko'z + har bir xodim uchun alohida (brauzerda saqlanadi) */
+const HIDE = { all: localStorage.getItem('sal_hide') !== '0', open: new Set(JSON.parse(localStorage.getItem('sal_open') || '[]')) };
+const hideSave = () => { localStorage.setItem('sal_hide', HIDE.all ? '1' : '0'); localStorage.setItem('sal_open', JSON.stringify([...HIDE.open])); };
+const isHid = (eid) => HIDE.all && !HIDE.open.has(eid);
+const MASK = '<span class="mask">••••••</span>';
+const EYE = (off) => `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M3 3l18 18"/>' : ''}</svg>`;
+const eyeBtn = (act, hid, id, label) => `<button class="btn eye noprint ${hid ? 'on' : ''}" data-act="${act}" ${id ? `data-id="${id}"` : ''} title="${hid ? 'Показать суммы' : 'Скрыть суммы'}${label ? ': ' + esc(label) : ''}" aria-label="${hid ? 'Показать суммы' : 'Скрыть суммы'}${label ? ': ' + esc(label) : ''}">${EYE(hid)}</button>`;
 const photoUrl = (e) => `/api/employees/${e.id}/photo?v=${e.photo_v || 0}`;
 const avatar = (e, cls) => `<span class="ava ${cls || ''}">${e.has_photo ? `<img src="${photoUrl(e)}" alt="" onerror="this.remove()">` : ''}<b>${esc((e.name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</b></span>`;
 async function loadSal() {
@@ -344,23 +351,24 @@ function viewSal() {
   if (W.emp) return W.card && W.card.emp.id === W.emp ? viewCard() : ($('view').innerHTML = '<div class="empty">Загрузка…</div>', loadCard());
   if (!W.data) { $('view').innerHTML = '<div class="empty">Загрузка…</div>'; return loadSal(); }
   const D = W.data, T = D.total;
-  $('view').innerHTML = `<div class="bar noprint"><b>Зарплата</b>
+  const tm = (v) => HIDE.all ? MASK : som(v);
+  $('view').innerHTML = `<div class="bar noprint"><b>Зарплата</b>${eyeBtn('shide', HIDE.all)}
     <label>Месяц: <input type="month" data-ch="smonth" value="${W.month}"></label>
     ${D.fired ? `<label><input type="checkbox" data-ch="sfired" ${W.fired ? 'checked' : ''}> показать уволенных (${D.fired})</label>` : ''}
     <span style="flex:1"></span><button class="btn pri" data-act="enew">+ Сотрудник</button><button class="btn" data-act="rprint">Печать</button><button class="btn" data-act="scsv" ${D.rows.length ? '' : 'disabled'}>Excel (CSV)</button></div>
   <h3 class="onlyprint">Ведомость зарплаты — ${monthName(W.month)}</h3>
   <div class="tbl" style="border:0"><table class="g auto sal"><thead><tr><th>ФИО</th><th>Должность</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
-  ${D.rows.map((r) => `<tr class="${r.active ? '' : 'fired'}"><td><button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.name)}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td>
-    <td>${esc(r.position || '')}</td><td class="r">${som(r.base)}</td><td class="r">${r.kpi ? som(r.kpi) : '—'}</td><td class="r">${r.fine ? `<span class="bad">${som(r.fine)}</span>` : '—'}</td>
-    <td class="r"><b>${som(r.accrued)}</b></td><td class="r">${r.advance ? som(r.advance) : '—'}</td><td class="r">${r.paid ? som(r.paid) : '—'}</td><td class="r"><b class="${r.rest < -0.5 ? 'bad' : r.rest > 0.5 ? '' : 'ok'}">${som(r.rest)}</b></td></tr>`).join('')
+  ${D.rows.map((r) => { const h = isHid(r.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v); return `<tr class="${r.active ? '' : 'fired'}"><td>${HIDE.all ? eyeBtn('ehide', h, r.id, r.name) + ' ' : ''}<button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.name)}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td>
+    <td>${esc(r.position || '')}</td><td class="r">${m(r.base)}</td><td class="r">${m(r.kpi, 1)}</td><td class="r">${r.fine && !h ? `<span class="bad">${som(r.fine)}</span>` : m(r.fine, 1)}</td>
+    <td class="r"><b>${m(r.accrued)}</b></td><td class="r">${m(r.advance, 1)}</td><td class="r">${m(r.paid, 1)}</td><td class="r"><b class="${h ? '' : r.rest < -0.5 ? 'bad' : r.rest > 0.5 ? '' : 'ok'}">${m(r.rest)}</b></td></tr>`; }).join('')
     || `<tr><td colspan="9" class="empty">Сотрудников нет. Нажмите «+ Сотрудник».</td></tr>`}
-  </tbody>${D.rows.length ? `<tfoot><tr><td colspan="2"><b>Итого: ${D.rows.length} чел.</b></td><td class="r">${som(T.base)}</td><td class="r">${som(T.kpi)}</td><td class="r">${som(T.fine)}</td><td class="r"><b>${som(T.accrued)}</b></td><td class="r">${som(T.advance)}</td><td class="r">${som(T.paid)}</td><td class="r"><b>${som(T.rest)}</b></td></tr></tfoot>` : ''}</table></div>
+  </tbody>${D.rows.length ? `<tfoot><tr><td colspan="2"><b>Итого: ${D.rows.length} чел.</b></td><td class="r">${tm(T.base)}</td><td class="r">${tm(T.kpi)}</td><td class="r">${tm(T.fine)}</td><td class="r"><b>${tm(T.accrued)}</b></td><td class="r">${tm(T.advance)}</td><td class="r">${tm(T.paid)}</td><td class="r"><b>${tm(T.rest)}</b></td></tr></tfoot>` : ''}</table></div>
   <div class="totals noprint"><span>Суммы в сумах. Начислено = Оклад + KPI − Штраф. Остаток = Начислено − Аванс − Выплачено (за этот месяц, на следующий не переносится).</span></div>`;
 }
 function viewCard() {
   const W = S.sal, C = W.card, e = C.emp, M = C.month;
-  const curFrom = C.salary[0] ? C.salary[0].from_month : '';
-  $('view').innerHTML = `<div class="bar noprint"><button class="btn" data-act="eback">← Назад к списку</button>
+  const h = isHid(e.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v);
+  $('view').innerHTML = `<div class="bar noprint"><button class="btn" data-act="eback">← Назад к списку</button>${eyeBtn(HIDE.all ? 'ehide' : 'shide', h, HIDE.all ? e.id : 0, e.name)}
     <label>Месяц: <input type="month" data-ch="smonth" value="${W.month}"></label><span style="flex:1"></span><button class="btn" data-act="rprint">Печать</button></div>
   <div class="card">
     <section class="cinfo">
@@ -368,26 +376,26 @@ function viewCard() {
       <div class="noprint" style="display:flex;gap:4px;justify-content:center;margin:4px 0 8px"><label class="btn">📷 ${e.has_photo ? 'Заменить' : 'Загрузить фото'}<input type="file" accept="image/*" data-ch="ephoto" hidden></label>${e.has_photo ? '<button class="btn" data-act="ephdel">Удалить</button>' : ''}</div>
       <h2>${esc(e.name)}</h2>${e.active ? '' : '<div class="bad">Уволен</div>'}
       <dl><dt>Должность</dt><dd>${esc(e.position || '—')}</dd><dt>Телефон</dt><dd>${esc(e.phone || '—')}</dd><dt>Принят</dt><dd>${e.hired ? esc(e.hired.split('-').reverse().join('.')) : '—'}</dd>
-      <dt>Оклад сейчас</dt><dd><b>${som(C.cur_salary)} сум</b></dd>${e.note ? `<dt>Примечание</dt><dd>${esc(e.note)}</dd>` : ''}</dl>
+      <dt>Оклад сейчас</dt><dd><b>${h ? MASK : som(C.cur_salary) + ' сум'}</b></dd>${e.note ? `<dt>Примечание</dt><dd>${esc(e.note)}</dd>` : ''}</dl>
       <div class="noprint" style="display:flex;gap:4px;margin-top:8px"><button class="btn" data-act="eedit">Изменить</button><button class="btn" data-act="efire">${e.active ? 'Уволить' : 'Вернуть на работу'}</button></div>
-      <h4>История оклада</h4><table class="g auto"><tbody>${C.salary.map((s, i) => `<tr><td>с ${monthName(s.from_month)}</td><td class="r">${som(s.amount)}</td><td class="c noprint">${C.salary.length > 1 ? `<button class="del" data-act="shdel" data-id="${s.id}" aria-label="Удалить">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
+      <h4>История оклада</h4><table class="g auto"><tbody>${C.salary.map((s, i) => `<tr><td>с ${monthName(s.from_month)}</td><td class="r">${m(s.amount)}</td><td class="c noprint">${C.salary.length > 1 ? `<button class="del" data-act="shdel" data-id="${s.id}" aria-label="Удалить">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
     </section>
     <section class="cmonth">
       <h3>${monthName(W.month)}</h3>
-      <div class="mgrid">
-        <span>Оклад</span><span><input inputmode="numeric" data-in="mf" data-f="base" value="${M.base_custom ? M.base : ''}" placeholder="${som(M.std)}" class="r"></span><span class="hint">${M.base_custom ? `по карточке ${som(M.std)} — изменено на этот месяц` : 'по карточке; можно изменить на этот месяц'}</span>
+      <div class="mgrid ${h ? 'hidm' : ''}">
+        <span>Оклад</span><span><input inputmode="numeric" data-in="mf" data-f="base" value="${M.base_custom ? M.base : ''}" placeholder="${som(M.std)}" class="r"></span><span class="hint">${M.base_custom ? `по карточке ${h ? '••••••' : som(M.std)} — изменено на этот месяц` : 'по карточке; можно изменить на этот месяц'}</span>
         <span>KPI</span><span><input inputmode="numeric" data-in="mf" data-f="kpi" value="${M.kpi || ''}" placeholder="0" class="r"></span><span><input data-in="mf" data-f="kpi_note" value="${esc(M.kpi_note)}" placeholder="за что (необязательно)"></span>
         <span>Штраф</span><span><input inputmode="numeric" data-in="mf" data-f="fine" value="${M.fine || ''}" placeholder="0" class="r"></span><span><input data-in="mf" data-f="fine_note" value="${esc(M.fine_note)}" placeholder="за что (необязательно)"></span>
         <span></span><span><button class="btn pri" data-act="msave" style="width:100%">Сохранить</button></span><span></span>
       </div>
-      <div class="msum"><div>Начислено<b>${som(M.accrued)}</b></div><div>Аванс<b>${som(M.advance)}</b></div><div>Выплачено<b>${som(M.paid)}</b></div><div>Остаток<b class="${M.rest < -0.5 ? 'bad' : M.rest > 0.5 ? '' : 'ok'}">${som(M.rest)}</b></div></div>
+      <div class="msum"><div>Начислено<b>${m(M.accrued)}</b></div><div>Аванс<b>${m(M.advance)}</b></div><div>Выплачено<b>${m(M.paid)}</b></div><div>Остаток<b class="${h ? '' : M.rest < -0.5 ? 'bad' : M.rest > 0.5 ? '' : 'ok'}">${m(M.rest)}</b></div></div>
       <div style="display:flex;gap:6px;align-items:center;margin:10px 0 4px" class="noprint"><b>Выплаты за ${monthName(W.month).toLowerCase()}</b><span style="flex:1"></span><button class="btn" data-act="padd" data-k="advance">+ Аванс</button><button class="btn" data-act="padd" data-k="salary" data-v="${Math.max(0, Math.round(M.rest))}">+ Зарплата</button></div>
       <table class="g auto"><thead><tr><th>Дата</th><th>Тип</th><th class="r">Сумма</th><th>Комментарий</th><th class="noprint"></th></tr></thead><tbody>
-      ${C.pays.map((p) => `<tr><td>${esc(p.date.split('-').reverse().join('.'))}</td><td>${PAYK[p.kind]}</td><td class="r">${som(p.amount)}</td><td>${esc(p.note || '')}</td><td class="c noprint"><button class="btn ed" data-act="pedit2" data-id="${p.id}">✎</button> <button class="del" data-act="pdel2" data-id="${p.id}" aria-label="Удалить выплату">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Выплат за этот месяц нет</td></tr>'}
+      ${C.pays.map((p) => `<tr><td>${esc(p.date.split('-').reverse().join('.'))}</td><td>${PAYK[p.kind]}</td><td class="r">${m(p.amount)}</td><td>${esc(p.note || '')}</td><td class="c noprint"><button class="btn ed" data-act="pedit2" data-id="${p.id}">✎</button> <button class="del" data-act="pdel2" data-id="${p.id}" aria-label="Удалить выплату">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Выплат за этот месяц нет</td></tr>'}
       </tbody></table>
       <h4>По месяцам</h4>
       <table class="g auto"><thead><tr><th>Месяц</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
-      ${C.history.map((h) => `<tr class="${h.month === W.month ? 'cur' : ''}"><td><button class="link" data-act="emonth" data-m="${h.month}">${monthName(h.month)}</button></td><td class="r">${som(h.base)}</td><td class="r">${h.kpi ? som(h.kpi) : '—'}</td><td class="r">${h.fine ? som(h.fine) : '—'}</td><td class="r"><b>${som(h.accrued)}</b></td><td class="r">${h.advance ? som(h.advance) : '—'}</td><td class="r">${h.paid ? som(h.paid) : '—'}</td><td class="r ${h.rest < -0.5 ? 'bad' : ''}">${som(h.rest)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Пока нет данных</td></tr>'}
+      ${C.history.map((x) => `<tr class="${x.month === W.month ? 'cur' : ''}"><td><button class="link" data-act="emonth" data-m="${x.month}">${monthName(x.month)}</button></td><td class="r">${m(x.base)}</td><td class="r">${m(x.kpi, 1)}</td><td class="r">${m(x.fine, 1)}</td><td class="r"><b>${m(x.accrued)}</b></td><td class="r">${m(x.advance, 1)}</td><td class="r">${m(x.paid, 1)}</td><td class="r ${!h && x.rest < -0.5 ? 'bad' : ''}">${m(x.rest)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Пока нет данных</td></tr>'}
       </tbody></table>
     </section>
   </div>`;
@@ -594,6 +602,8 @@ const ACT = {
   // ish haqi
   enew: () => empModal(null),
   eopen: (el) => { S.sal.emp = +el.dataset.id; S.sal.card = null; viewSal(); },
+  shide: () => { HIDE.all = !HIDE.all; HIDE.open.clear(); hideSave(); viewSal(); },
+  ehide: (el) => { const id = +el.dataset.id; HIDE.open.has(id) ? HIDE.open.delete(id) : HIDE.open.add(id); hideSave(); viewSal(); },
   eback: () => { S.sal.emp = null; S.sal.card = null; S.sal.data = null; viewSal(); },
   emonth: (el) => { S.sal.month = el.dataset.m; loadCard(); },
   eedit: () => empModal(S.sal.card.emp),
