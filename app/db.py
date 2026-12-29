@@ -53,6 +53,7 @@ MIGRATIONS = [
     ("nakls", "pick_msg", "INTEGER"), ("nakls", "pick_status", "TEXT"),
     ("staff", "phone", "TEXT"),
     ("tg_users", "staff_id", "INTEGER"), ("tg_users", "role", "TEXT"),
+    ("employees", "last_name", "TEXT"), ("employees", "first_name", "TEXT"),
 ]
 
 DEFAULTS = {
@@ -89,6 +90,12 @@ def db():
             cols = {r[1] for r in _conn.execute(f"PRAGMA table_info({table})")}
             if col not in cols:
                 _conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        # eski xodimlar: bitta FIO -> familiya (1-so'z) va ism (2-so'z), otasining ismi tashlanadi
+        for eid, name in _conn.execute("SELECT id,name FROM employees WHERE last_name IS NULL").fetchall():
+            w = (name or "").split()
+            last, first = (w[0] if w else ""), (w[1] if len(w) > 1 else "")
+            _conn.execute("UPDATE employees SET last_name=?, first_name=?, name=? WHERE id=?",
+                          (last, first, f"{last} {first}".strip(), eid))
         for k, v in DEFAULTS.items():
             _conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
         _conn.commit()

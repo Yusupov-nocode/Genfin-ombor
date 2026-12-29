@@ -357,12 +357,12 @@ function viewSal() {
     ${D.fired ? `<label><input type="checkbox" data-ch="sfired" ${W.fired ? 'checked' : ''}> показать уволенных (${D.fired})</label>` : ''}
     <span style="flex:1"></span><button class="btn pri" data-act="enew">+ Сотрудник</button><button class="btn" data-act="rprint">Печать</button><button class="btn" data-act="scsv" ${D.rows.length ? '' : 'disabled'}>Excel (CSV)</button></div>
   <h3 class="onlyprint">Ведомость зарплаты — ${monthName(W.month)}</h3>
-  <div class="tbl" style="border:0"><table class="g auto sal"><thead><tr><th>ФИО</th><th>Должность</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
-  ${D.rows.map((r) => { const h = isHid(r.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v); return `<tr class="${r.active ? '' : 'fired'}"><td>${HIDE.all ? eyeBtn('ehide', h, r.id, r.name) + ' ' : ''}<button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.name)}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td>
+  <div class="tbl" style="border:0"><table class="g auto sal"><thead><tr><th>Фамилия</th><th>Имя</th><th>Должность</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
+  ${D.rows.map((r) => { const h = isHid(r.id), m = (v, z) => h ? MASK : z && !v ? '—' : som(v); return `<tr class="${r.active ? '' : 'fired'}"><td>${HIDE.all ? eyeBtn('ehide', h, r.id, r.name) + ' ' : ''}<button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.last_name || '')}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td><td><button class="link" data-act="eopen" data-id="${r.id}">${esc(r.first_name || '')}</button></td>
     <td>${esc(r.position || '')}</td><td class="r">${m(r.base)}</td><td class="r">${m(r.kpi, 1)}</td><td class="r">${r.fine && !h ? `<span class="bad">${som(r.fine)}</span>` : m(r.fine, 1)}</td>
     <td class="r"><b>${m(r.accrued)}</b></td><td class="r">${m(r.advance, 1)}</td><td class="r">${m(r.paid, 1)}</td><td class="r"><b class="${h ? '' : r.rest < -0.5 ? 'bad' : r.rest > 0.5 ? '' : 'ok'}">${m(r.rest)}</b></td></tr>`; }).join('')
-    || `<tr><td colspan="9" class="empty">Сотрудников нет. Нажмите «+ Сотрудник».</td></tr>`}
-  </tbody>${D.rows.length ? `<tfoot><tr><td colspan="2"><b>Итого: ${D.rows.length} чел.</b></td><td class="r">${tm(T.base)}</td><td class="r">${tm(T.kpi)}</td><td class="r">${tm(T.fine)}</td><td class="r"><b>${tm(T.accrued)}</b></td><td class="r">${tm(T.advance)}</td><td class="r">${tm(T.paid)}</td><td class="r"><b>${tm(T.rest)}</b></td></tr></tfoot>` : ''}</table></div>
+    || `<tr><td colspan="10" class="empty">Сотрудников нет. Нажмите «+ Сотрудник».</td></tr>`}
+  </tbody>${D.rows.length ? `<tfoot><tr><td colspan="3"><b>Итого: ${D.rows.length} чел.</b></td><td class="r">${tm(T.base)}</td><td class="r">${tm(T.kpi)}</td><td class="r">${tm(T.fine)}</td><td class="r"><b>${tm(T.accrued)}</b></td><td class="r">${tm(T.advance)}</td><td class="r">${tm(T.paid)}</td><td class="r"><b>${tm(T.rest)}</b></td></tr></tfoot>` : ''}</table></div>
   <div class="totals noprint"><span>Суммы в сумах. Начислено = Оклад + KPI − Штраф. Остаток = Начислено − Аванс − Выплачено (за этот месяц, на следующий не переносится).</span></div>`;
 }
 function viewCard() {
@@ -373,7 +373,7 @@ function viewCard() {
   <div class="card">
     <section class="cinfo">
       <div class="photo">${e.has_photo ? `<img src="${photoUrl(e)}" alt="Фото: ${esc(e.name)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'нет фото'}))">` : '<span>нет фото</span>'}</div>
-      <div class="noprint" style="display:flex;gap:4px;justify-content:center;margin:4px 0 8px"><label class="btn">📷 ${e.has_photo ? 'Заменить' : 'Загрузить фото'}<input type="file" accept="image/*" data-ch="ephoto" hidden></label>${e.has_photo ? '<button class="btn" data-act="ephdel">Удалить</button>' : ''}</div>
+      <div class="noprint" style="display:flex;gap:4px;justify-content:center;margin:4px 0 8px"><label class="btn">📷 ${e.has_photo ? 'Заменить' : 'Загрузить фото'}<input type="file" accept="image/*" data-ch="ephoto" hidden></label>${e.has_photo ? '<button class="btn" data-act="ecrop">✂ Обрезать</button><button class="btn" data-act="ephdel">Удалить</button>' : ''}</div>
       <h2>${esc(e.name)}</h2>${e.active ? '' : '<div class="bad">Уволен</div>'}
       <dl><dt>Должность</dt><dd>${esc(e.position || '—')}</dd><dt>Телефон</dt><dd>${esc(e.phone || '—')}</dd><dt>Принят</dt><dd>${e.hired ? esc(e.hired.split('-').reverse().join('.')) : '—'}</dd>
       <dt>Оклад сейчас</dt><dd><b>${h ? MASK : som(C.cur_salary) + ' сум'}</b></dd>${e.note ? `<dt>Примечание</dt><dd>${esc(e.note)}</dd>` : ''}</dl>
@@ -401,10 +401,11 @@ function viewCard() {
   </div>`;
 }
 function empModal(e) {
-  const isNew = !e; e = e || { name: '', position: '', phone: '', hired: '', note: '' };
+  const isNew = !e; e = e || { last_name: '', first_name: '', position: '', phone: '', hired: '', note: '' };
   const C = S.sal.card;
   modal(`<h3>${isNew ? 'Новый сотрудник' : 'Сотрудник: ' + esc(e.name)}</h3>
-  <div class="row"><span>ФИО</span><input id="e_name" value="${esc(e.name)}"></div>
+  <div class="row"><span>Фамилия *</span><input id="e_last" value="${esc(e.last_name || '')}" autocomplete="off"></div>
+  <div class="row"><span>Имя *</span><input id="e_first" value="${esc(e.first_name || '')}" autocomplete="off"></div>
   <div class="row"><span>Должность</span><input id="e_pos" value="${esc(e.position || '')}" list="e_poslist"><datalist id="e_poslist">${[...new Set(((S.sal.data && S.sal.data.rows) || []).map((r) => r.position).filter(Boolean))].map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
   <div class="row"><span>Телефон</span><input id="e_phone" value="${esc(e.phone || '')}" placeholder="+998 90 123 45 67" inputmode="tel"></div>
   <div class="row"><span>Дата приёма</span><input id="e_hired" type="date" value="${esc(e.hired || '')}"></div>
@@ -412,7 +413,7 @@ function empModal(e) {
   ${isNew ? '' : `<div class="row"><span>Новый оклад действует с</span><input id="e_from" type="month" value="${S.sal.month}"></div><div style="color:#666;margin:-2px 0 6px">Если оклад изменился, прошлые месяцы считаются по старому окладу.</div>`}
   <div class="row"><span>Примечание</span><input id="e_note" value="${esc(e.note || '')}"></div>
   <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="esave">Сохранить</button></div>`);
-  setTimeout(() => $('e_name') && $('e_name').focus(), 0);
+  setTimeout(() => $('e_last') && $('e_last').focus(), 0);
 }
 function payModal(p, kind, val) {
   const isNew = !p; p = p || { kind, amount: val || '', date: today(), month: S.sal.month, note: '' };
@@ -425,17 +426,60 @@ function payModal(p, kind, val) {
   <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="psave" data-id="${p.id || ''}">Сохранить</button></div>`);
   setTimeout(() => $('p_amount') && $('p_amount').select(), 0);
 }
-function shrinkImage(file) {
-  return new Promise((ok, bad) => {
-    const url = URL.createObjectURL(file); const img = new Image();
-    img.onload = () => { const k = Math.min(1, 800 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85)); };
-    img.onerror = () => { URL.revokeObjectURL(url); bad(new Error('Не удалось открыть изображение. Сохраните фото как JPG или PNG и попробуйте снова.')); };
-    img.src = url;
-  });
+/* rasmni kesish: kvadrat ramka, surish va kattalashtirish; natija 600x600 JPEG */
+const CROP_V = 320, CROP_OUT = 600;
+let CROP = null;
+function cropOpen(src, revoke) {
+  const img = new Image();
+  img.onload = () => {
+    const min = Math.max(CROP_V / img.width, CROP_V / img.height);
+    CROP = { img, src, revoke, min, s: min, x: (CROP_V - img.width * min) / 2, y: (CROP_V - img.height * min) / 2 };
+    modal(`<h3>Фото: выберите область</h3>
+    <div class="crop" id="crop_v" style="width:${CROP_V}px;height:${CROP_V}px"><img id="crop_i" src="${src}" alt="" draggable="false"></div>
+    <div class="crop_z"><span>−</span><input type="range" id="crop_z" min="1" max="5" step="0.01" value="1" aria-label="Масштаб"><span>+</span></div>
+    <div class="hint" style="text-align:center">Перетащите фото мышью, колесо или ползунок — масштаб</div>
+    <div class="acts"><button class="btn" data-act="cropno">Отмена</button><button class="btn pri" data-act="cropok">Сохранить</button></div>`);
+    cropDraw(); cropBind();
+  };
+  img.onerror = () => { if (revoke) URL.revokeObjectURL(src); toast('Не удалось открыть изображение. Сохраните фото как JPG или PNG и попробуйте снова.', true); };
+  img.src = src;
+}
+function cropClamp() {
+  const C = CROP, w = C.img.width * C.s, h = C.img.height * C.s;
+  C.x = Math.min(0, Math.max(CROP_V - w, C.x)); C.y = Math.min(0, Math.max(CROP_V - h, C.y));
+}
+function cropDraw() {
+  const C = CROP, el = $('crop_i'); if (!C || !el) return;
+  cropClamp();
+  el.style.width = C.img.width * C.s + 'px'; el.style.height = C.img.height * C.s + 'px';
+  el.style.transform = `translate(${C.x}px,${C.y}px)`;
+}
+function cropZoom(s, cx = CROP_V / 2, cy = CROP_V / 2) {
+  const C = CROP; s = Math.min(C.min * 5, Math.max(C.min, s));
+  C.x = cx - (cx - C.x) * s / C.s; C.y = cy - (cy - C.y) * s / C.s; C.s = s;
+  $('crop_z').value = s / C.min; cropDraw();
+}
+function cropBind() {
+  const v = $('crop_v'); let drag = null;
+  v.addEventListener('pointerdown', (ev) => { drag = { px: ev.clientX, py: ev.clientY, x: CROP.x, y: CROP.y }; v.setPointerCapture(ev.pointerId); });
+  v.addEventListener('pointermove', (ev) => { if (!drag) return; CROP.x = drag.x + ev.clientX - drag.px; CROP.y = drag.y + ev.clientY - drag.py; cropDraw(); });
+  const end = () => { drag = null; }; v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
+  v.addEventListener('wheel', (ev) => { ev.preventDefault(); const r = v.getBoundingClientRect(); cropZoom(CROP.s * (ev.deltaY < 0 ? 1.1 : 1 / 1.1), ev.clientX - r.left, ev.clientY - r.top); }, { passive: false });
+  $('crop_z').addEventListener('input', (ev) => cropZoom(CROP.min * +ev.target.value));
+}
+function cropClose() { if (CROP && CROP.revoke) URL.revokeObjectURL(CROP.src); CROP = null; modal(''); }
+async function cropSave() {
+  const C = CROP; if (!C) return;
+  const c = document.createElement('canvas'); c.width = c.height = CROP_OUT;
+  const k = CROP_OUT / CROP_V, ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, CROP_OUT, CROP_OUT);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(C.img, C.x * k, C.y * k, C.img.width * C.s * k, C.img.height * C.s * k);
+  try { await api('PUT', `/api/employees/${S.sal.emp}/photo`, { data: c.toDataURL('image/jpeg', 0.88) }); cropClose(); toast('Фото сохранено'); loadCard(); } catch (er) { toast(er.message, true); }
 }
 function salCSV() {
   const D = S.sal.data;
-  const rows = [['ФИО', 'Должность', 'Оклад', 'KPI', 'Штраф', 'Начислено', 'Аванс', 'Выплачено', 'Остаток'], ...D.rows.map((r) => [r.name, r.position || '', r.base, r.kpi, r.fine, r.accrued, r.advance, r.paid, r.rest].map((v) => typeof v === 'number' ? String(Math.round(v)) : v))];
+  const rows = [['Фамилия', 'Имя', 'Должность', 'Оклад', 'KPI', 'Штраф', 'Начислено', 'Аванс', 'Выплачено', 'Остаток'], ...D.rows.map((r) => [r.last_name || '', r.first_name || '', r.position || '', r.base, r.kpi, r.fine, r.accrued, r.advance, r.paid, r.rest].map((v) => typeof v === 'number' ? String(Math.round(v)) : v))];
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   a.download = `zarplata_${S.sal.month}.csv`; a.click();
@@ -609,7 +653,10 @@ const ACT = {
   eedit: () => empModal(S.sal.card.emp),
   esave: async () => {
     const C = S.sal.card; const isNew = !S.sal.emp || !C || !$('e_from');
-    const b = { name: $('e_name').value, position: $('e_pos').value, phone: $('e_phone').value, hired: $('e_hired').value, note: $('e_note').value, salary: $('e_sal').value };
+    const last = $('e_last').value.trim(), first = $('e_first').value.trim();
+    if (!last) { toast('Укажите фамилию', true); return $('e_last').focus(); }
+    if (!first) { toast('Укажите имя', true); return $('e_first').focus(); }
+    const b = { last_name: last, first_name: first, position: $('e_pos').value, phone: $('e_phone').value, hired: $('e_hired').value, note: $('e_note').value, salary: $('e_sal').value };
     if (!isNew) b.salary_from = $('e_from').value;
     try {
       if (isNew) { const r = await api('POST', '/api/employees', b); modal(''); toast('Сотрудник добавлен'); S.sal.emp = r.id; S.sal.data = null; return loadCard(); }
@@ -634,6 +681,9 @@ const ACT = {
     try { el.dataset.id ? await api('PUT', '/api/pay/' + el.dataset.id, b) : await api('POST', `/api/employees/${S.sal.emp}/pay`, b); modal(''); toast(`${PAYK[b.kind]} ${som(b.amount)} сум записан`); loadCard(); } catch (e) { toast(e.message, true); }
   },
   pdel2: async (el) => { const p = S.sal.card.pays.find((x) => x.id === +el.dataset.id); if (!p || !confirm(`Удалить: ${PAYK[p.kind]} ${som(p.amount)} сум от ${p.date.split('-').reverse().join('.')}?`)) return; try { await api('DELETE', '/api/pay/' + p.id); loadCard(); } catch (e) { toast(e.message, true); } },
+  ecrop: () => cropOpen(photoUrl(S.sal.card.emp)),
+  cropok: () => cropSave(),
+  cropno: () => cropClose(),
   ephdel: async () => { if (!confirm('Удалить фото?')) return; try { await api('DELETE', `/api/employees/${S.sal.emp}/photo`); loadCard(); } catch (e) { toast(e.message, true); } },
   scsv: () => salCSV(),
   eundo: () => { if (!confirm('Выйти без сохранения изменений? Накладная останется как была.')) return; delete S.drafts[S.client]; saveDrafts(); renderAll(); },
@@ -747,7 +797,7 @@ document.addEventListener('change', async (e) => {
   else if (k === 'sfired') { S.sal.fired = el.checked; S.sal.data = null; loadSal(); }
   else if (k === 'ephoto') {
     const f = el.files && el.files[0]; if (!f) return;
-    try { const data = await shrinkImage(f); await api('PUT', `/api/employees/${S.sal.emp}/photo`, { data }); toast('Фото сохранено'); loadCard(); } catch (er) { toast(er.message, true); }
+    el.value = ''; cropOpen(URL.createObjectURL(f), true);
   }
 });
 $('refresh').onclick = () => { S.bal = {}; S.hist.for = null; loadData(true); };

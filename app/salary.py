@@ -29,7 +29,7 @@ def check_month(m):
 
 
 def emp_or_404(eid):
-    e = db.q1("SELECT id,name,position,phone,hired,note,active,photo_v,(photo IS NOT NULL) AS has_photo FROM employees WHERE id=?", (eid,))
+    e = db.q1("SELECT id,name,last_name,first_name,position,phone,hired,note,active,photo_v,(photo IS NOT NULL) AS has_photo FROM employees WHERE id=?", (eid,))
     if not e:
         raise HTTPException(404, "Сотрудник не найден")
     return e
@@ -68,11 +68,14 @@ def months_between(a, b):
 
 def clean(b, partial=False):
     out = {}
-    if "name" in b or not partial:
-        name = re.sub(r"\s+", " ", (b.get("name") or "")).strip()
-        if not name:
-            raise HTTPException(400, "Укажите ФИО")
-        out["name"] = name
+    if "last_name" in b or "first_name" in b or not partial:
+        last = re.sub(r"\s+", " ", (b.get("last_name") or "")).strip()
+        first = re.sub(r"\s+", " ", (b.get("first_name") or "")).strip()
+        if not last:
+            raise HTTPException(400, "Укажите фамилию")
+        if not first:
+            raise HTTPException(400, "Укажите имя")
+        out.update(last_name=last, first_name=first, name=f"{last} {first}")
     if "position" in b:
         out["position"] = (b.get("position") or "").strip()
     if "phone" in b:
@@ -101,7 +104,7 @@ def clean(b, partial=False):
 def salary_list(month: str = "", fired: int = 0):
     month = check_month(month)
     rows = []
-    for e in db.q("SELECT id,name,position,phone,hired,active,photo_v,(photo IS NOT NULL) AS has_photo FROM employees ORDER BY active DESC, name COLLATE NOCASE"):
+    for e in db.q("SELECT id,name,last_name,first_name,position,phone,hired,active,photo_v,(photo IS NOT NULL) AS has_photo FROM employees ORDER BY active DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE"):
         if not e["active"] and not fired:
             continue
         first = db.q1("SELECT MIN(from_month) m FROM emp_salary WHERE emp_id=?", (e["id"],))["m"]
@@ -121,8 +124,8 @@ async def emp_add(request: Request):
     sal = fnum(b.get("salary"))
     if sal < 0:
         raise HTTPException(400, "Неверный оклад")
-    eid = db.ex("INSERT INTO employees(name,position,phone,hired,note,active,created_at) VALUES(?,?,?,?,?,1,?)",
-                (v["name"], v.get("position", ""), v.get("phone", ""), v.get("hired", ""), v.get("note", ""),
+    eid = db.ex("INSERT INTO employees(name,last_name,first_name,position,phone,hired,note,active,created_at) VALUES(?,?,?,?,?,?,?,1,?)",
+                (v["name"], v["last_name"], v["first_name"], v.get("position", ""), v.get("phone", ""), v.get("hired", ""), v.get("note", ""),
                  datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     start = (v.get("hired") or "")[:7] or this_month()
     db.ex("INSERT INTO emp_salary(emp_id,from_month,amount) VALUES(?,?,?)", (eid, start, sal))

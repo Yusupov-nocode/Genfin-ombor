@@ -102,7 +102,7 @@ table.sal tr.fired td{color:#888}
 .card{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:280px 1fr;gap:8px;padding:8px;background:#EEEEFB;align-items:start}
 .card section{background:#FFF;border:1px solid #B4B4E6;padding:10px}
 .card h2{margin:4px 0;font-size:16px;text-align:center}.card h3{margin:0 0 8px;font-size:14px}.card h4{margin:12px 0 4px}
-.cinfo .photo{width:200px;height:240px;margin:0 auto;border:1px solid #B4B4E6;background:#F4F4FA;display:flex;align-items:center;justify-content:center;color:#999;overflow:hidden}
+.cinfo .photo{width:220px;height:220px;margin:0 auto;border:1px solid #B4B4E6;background:#F4F4FA;display:flex;align-items:center;justify-content:center;color:#999;overflow:hidden}
 .cinfo .photo img{width:100%;height:100%;object-fit:cover}
 .cinfo dl{display:grid;grid-template-columns:100px 1fr;gap:3px 8px;margin:8px 0 0}.cinfo dt{color:#666}.cinfo dd{margin:0}
 .mgrid{display:grid;grid-template-columns:60px 140px 1fr;gap:5px 8px;align-items:center;max-width:640px}
@@ -117,3 +117,8 @@ label.btn{display:inline-block}
 .btn.eye.on{color:#888}
 .mask{color:#999;letter-spacing:1px}
 .mgrid.hidm input:not(:focus){filter:blur(5px)}
+.crop{position:relative;overflow:hidden;margin:4px auto 8px;background:#222;cursor:grab;touch-action:none;user-select:none}
+.crop:active{cursor:grabbing}
+.crop img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none}
+.crop::after{content:"";position:absolute;inset:0;border:2px solid rgba(255,255,255,.85);pointer-events:none}
+.crop_z{display:flex;align-items:center;gap:8px;justify-content:center}.crop_z input{width:220px}
