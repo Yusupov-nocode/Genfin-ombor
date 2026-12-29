@@ -377,7 +377,7 @@ function viewCard() {
       <h2>${esc(e.name)}</h2>${e.active ? '' : '<div class="bad">Уволен</div>'}
       <dl><dt>Должность</dt><dd>${esc(e.position || '—')}</dd><dt>Телефон</dt><dd>${esc(e.phone || '—')}</dd><dt>Принят</dt><dd>${e.hired ? esc(e.hired.split('-').reverse().join('.')) : '—'}</dd>
       <dt>Оклад сейчас</dt><dd><b>${h ? MASK : som(C.cur_salary) + ' сум'}</b></dd>${e.note ? `<dt>Примечание</dt><dd>${esc(e.note)}</dd>` : ''}</dl>
-      <div class="noprint" style="display:flex;gap:4px;margin-top:8px"><button class="btn" data-act="eedit">Изменить</button><button class="btn" data-act="efire">${e.active ? 'Уволить' : 'Вернуть на работу'}</button></div>
+      <div class="noprint" style="display:flex;gap:4px;margin-top:8px"><button class="btn" data-act="eedit">Изменить</button><button class="btn" data-act="efire">${e.active ? 'Уволить' : 'Вернуть на работу'}</button><button class="btn danger" data-act="edel">Удалить</button></div>
       <h4>История оклада</h4><table class="g auto"><tbody>${C.salary.map((s, i) => `<tr><td>с ${monthName(s.from_month)}</td><td class="r">${m(s.amount)}</td><td class="c noprint">${C.salary.length > 1 ? `<button class="del" data-act="shdel" data-id="${s.id}" aria-label="Удалить">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
     </section>
     <section class="cmonth">
@@ -667,6 +667,11 @@ const ACT = {
     const e = S.sal.card.emp;
     if (!confirm(e.active ? `Отметить «${e.name}» как уволенного? История выплат сохранится, в списке он будет скрыт.` : `Вернуть «${e.name}» на работу?`)) return;
     try { await api('PUT', '/api/employees/' + e.id, { active: !e.active }); loadCard(); } catch (er) { toast(er.message, true); }
+  },
+  edel: async () => {
+    const C = S.sal.card, e = C.emp;
+    if (!confirm(`Удалить сотрудника «${e.name}»?\n\nБудут удалены также: история оклада, KPI/штрафы${C.pay_count ? ` и ${C.pay_count} выплат(ы)` : ''}${e.has_photo ? ', фото' : ''}.\nВосстановить нельзя.\n\nЕсли человек просто ушёл — лучше «Уволить», тогда история сохранится.`)) return;
+    try { await api('DELETE', '/api/employees/' + e.id); toast(`«${e.name}» удалён`); HIDE.open.delete(e.id); hideSave(); S.sal.emp = null; S.sal.card = null; S.sal.data = null; viewSal(); } catch (er) { toast(er.message, true); }
   },
   shdel: async (el) => { if (!confirm('Удалить эту запись оклада?')) return; try { await api('DELETE', '/api/salary-history/' + el.dataset.id); loadCard(); } catch (e) { toast(e.message, true); } },
   msave: async () => {

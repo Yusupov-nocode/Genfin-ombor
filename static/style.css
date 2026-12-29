@@ -125,3 +125,4 @@ label.btn{display:inline-block}
 table.sal,table.g.fix{table-layout:fixed}
 .eye-ph{display:inline-block;width:28px;height:22px;vertical-align:middle}
 table.sal td .link{max-width:calc(100% - 34px);overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.btn.danger{color:#B00000}.btn.danger:hover{background:#FCE8E8;border-color:#D88}

@@ -144,7 +144,8 @@ def emp_card(eid: int, month: str = ""):
     hist = [h for h in hist if h["accrued"] or h["advance"] or h["paid"]][:36]
     pays = db.q("SELECT id,month,date,kind,amount,note FROM emp_pay WHERE emp_id=? AND month=? ORDER BY date, id", (eid, month))
     return {"emp": e, "salary": sal, "cur_salary": salary_for(eid, this_month()), "month": calc(eid, month),
-            "pays": pays, "history": hist}
+            "pays": pays, "history": hist,
+            "pay_count": db.q1("SELECT COUNT(*) n FROM emp_pay WHERE emp_id=?", (eid,))["n"]}
 
 
 @router.put("/api/employees/{eid}")
@@ -162,6 +163,20 @@ async def emp_edit(eid: int, request: Request):
         if abs(salary_for(eid, frm) - sal) > 0.004:
             db.ex("DELETE FROM emp_salary WHERE emp_id=? AND from_month=?", (eid, frm))
             db.ex("INSERT INTO emp_salary(emp_id,from_month,amount) VALUES(?,?,?)", (eid, frm, sal))
+    return {"ok": True}
+
+
+@router.delete("/api/employees/{eid}")
+def emp_delete(eid: int):
+    """Xodimni butunlay o'chirish: oklad tarixi, oylik KPI/jarima, to'lovlar va rasm bilan birga."""
+    if not db.q1("SELECT 1 FROM employees WHERE id=?", (eid,)):
+        raise HTTPException(404, "Сотрудник не найден")
+    with db._lock:
+        c = db.db()
+        for t in ("emp_pay", "emp_month", "emp_salary"):
+            c.execute(f"DELETE FROM {t} WHERE emp_id=?", (eid,))
+        c.execute("DELETE FROM employees WHERE id=?", (eid,))
+        c.commit()
     return {"ok": True}
 
 
