@@ -7,7 +7,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, R
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import core, db, flow
+from . import core, db, flow, salary
 from .core import balance_usd, direction_id, get_rate, gf, goods, history_rows, norm_phone
 from .genfin import GenfinError
 from .pdf import nakl_pdf
@@ -459,6 +459,10 @@ async def set_group(inv_id: int, request: Request, u=Depends(admin_user)):
     else:
         db.ex("DELETE FROM groups WHERE inventory_id=?", (inv_id,))
     return {"ok": True}
+
+
+# ish haqi bo'limi — faqat administrator uchun
+app.include_router(salary.router, dependencies=[Depends(admin_user)])
 
 
 @app.get("/healthz")

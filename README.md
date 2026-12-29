@@ -25,6 +25,13 @@ Har kim botda tilni tanlab, o'z telefon raqamini yuboradi; raqam qidiriladi:
 
 Bitta raqam faqat bitta odamga tegishli. Raqam o'zgarsa, eski Telegram akkaunt uziladi.
 
+## Зарплата
+
+Faqat administrator ko'radi; faqat dasturda saqlanadi (genfin'ga yozilmaydi), summalar so'mda.
+Xodimlar ro'yxati → FIO ustiga bosilsa karta: rasm, ma'lumotlar, oklad tarixi, tanlangan oy (KPI, jarima,
+avans va to'lovlar), oylar bo'yicha jadval. Начислено = Оклад + KPI − Штраф; Остаток = Начислено − Аванс − Выплачено
+(har oy alohida, keyingi oyga o'tmaydi).
+
 ## Serverga o'rnatish (Debian/Ubuntu)
 
 1. Domen uchun **A-yozuv**: `ombor.domen.uz → server IP`.
@@ -63,6 +70,7 @@ systemctl restart ombor         # qayta ishga tushirish
 - `app/flow.py` — nakladnoy jarayoni: yaratish, band qilish, genfin'ga o'tkazish (kirim + sotuv)
 - `app/tgbot.py` — Telegram-bot (mijozlar, menejerlar, komplektovshiklar)
 - `app/core.py` — umumiy yordamchilar: genfin ulanishi, kurs, qoldiq, balans, telefonlar
+- `app/salary.py` — ish haqi bo'limi
 - `app/genfin.py` — genfin API, `app/demo.py` — demo-rejim, `app/db.py` — SQLite, `app/pdf.py` — nakladnoy PDF
 - `static/` — interfeys (index.html, app.js, style.css, login.html, print.html)
 - `deploy/install.sh` — o'rnatish (Python venv + systemd + Caddy HTTPS), `deploy/update.sh` — yangilash

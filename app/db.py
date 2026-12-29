@@ -28,6 +28,16 @@ CREATE TABLE IF NOT EXISTS nakl_lines(id INTEGER PRIMARY KEY, nakl_id INTEGER, i
 CREATE TABLE IF NOT EXISTS tg_users(
   tg_user_id INTEGER PRIMARY KEY, chat_id INTEGER, tg_name TEXT, lang TEXT,
   counterparty_id INTEGER UNIQUE, cp_name TEXT, phone TEXT, linked_at TEXT);
+CREATE TABLE IF NOT EXISTS employees(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, position TEXT, phone TEXT, hired TEXT, note TEXT,
+  active INTEGER NOT NULL DEFAULT 1, photo BLOB, photo_type TEXT, photo_v INTEGER DEFAULT 0, created_at TEXT);
+CREATE TABLE IF NOT EXISTS emp_salary(id INTEGER PRIMARY KEY, emp_id INTEGER NOT NULL, from_month TEXT NOT NULL, amount REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS emp_month(
+  emp_id INTEGER NOT NULL, month TEXT NOT NULL, base REAL, kpi REAL DEFAULT 0, kpi_note TEXT,
+  fine REAL DEFAULT 0, fine_note TEXT, PRIMARY KEY(emp_id, month));
+CREATE TABLE IF NOT EXISTS emp_pay(
+  id INTEGER PRIMARY KEY, emp_id INTEGER NOT NULL, month TEXT NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL,
+  amount REAL NOT NULL, note TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS nakl_buys(
   id INTEGER PRIMARY KEY, nakl_id INTEGER, inventory_id INTEGER, name TEXT, qty REAL, price REAL,
   supplier_id INTEGER, supplier_name TEXT, posted_nakl_id INTEGER);

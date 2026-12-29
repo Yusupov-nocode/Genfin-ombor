@@ -37,6 +37,7 @@ const S = {
   clients: [], goods: [], client: null, q: '', gq: '', openGrp: null,
   drafts: {}, bal: {}, view: 'nakl', lastNakl: null, wait: null, waitN: 0,
   hist: { rows: null, q: '', period: 'all', for: null },
+  sal: { month: today().slice(0, 7), fired: false, data: null, emp: null, card: null },
   rep: { mode: 'day', day: today(), month: today().slice(0, 7), manager: '', rows: null },
   set: null,
 };
@@ -172,6 +173,7 @@ function renderView() {
   if (S.view === 'rep') return viewRep();
   if (S.view === 'set') return viewSet();
   if (S.view === 'wait') return viewWait();
+  if (S.view === 'sal') return viewSal();
 }
 function viewNakl() {
   const d = draft();
@@ -320,6 +322,117 @@ function viewRep() {
     </tbody></table></div><div class="totals">${D.foot}<span style="color:#777">· только накладные, проведённые через эту программу</span></div>` : '<div class="empty">Загрузка…</div>'}`;
 }
 
+
+/* ---------- ish haqi (faqat administrator) ---------- */
+const som = (n) => fmt(n, 0);
+const monthName = (m) => { const [y, mm] = m.split('-'); return ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'][+mm - 1] + ' ' + y; };
+const PAYK = { advance: 'Аванс', salary: 'Зарплата' };
+const photoUrl = (e) => `/api/employees/${e.id}/photo?v=${e.photo_v || 0}`;
+const avatar = (e, cls) => `<span class="ava ${cls || ''}">${e.has_photo ? `<img src="${photoUrl(e)}" alt="" onerror="this.remove()">` : ''}<b>${esc((e.name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</b></span>`;
+async function loadSal() {
+  const W = S.sal;
+  try { W.data = await api('GET', `/api/salary?month=${W.month}&fired=${W.fired ? 1 : 0}`); } catch (e) { toast(e.message, true); W.data = { rows: [], total: {} }; }
+  if (S.view === 'sal' && !W.emp) viewSal();
+}
+async function loadCard() {
+  const W = S.sal;
+  try { W.card = await api('GET', `/api/employees/${W.emp}?month=${W.month}`); } catch (e) { toast(e.message, true); W.emp = null; return loadSal(); }
+  if (S.view === 'sal' && W.emp) viewCard();
+}
+function viewSal() {
+  const W = S.sal;
+  if (W.emp) return W.card && W.card.emp.id === W.emp ? viewCard() : ($('view').innerHTML = '<div class="empty">Загрузка…</div>', loadCard());
+  if (!W.data) { $('view').innerHTML = '<div class="empty">Загрузка…</div>'; return loadSal(); }
+  const D = W.data, T = D.total;
+  $('view').innerHTML = `<div class="bar noprint"><b>Зарплата</b>
+    <label>Месяц: <input type="month" data-ch="smonth" value="${W.month}"></label>
+    ${D.fired ? `<label><input type="checkbox" data-ch="sfired" ${W.fired ? 'checked' : ''}> показать уволенных (${D.fired})</label>` : ''}
+    <span style="flex:1"></span><button class="btn pri" data-act="enew">+ Сотрудник</button><button class="btn" data-act="rprint">Печать</button><button class="btn" data-act="scsv" ${D.rows.length ? '' : 'disabled'}>Excel (CSV)</button></div>
+  <h3 class="onlyprint">Ведомость зарплаты — ${monthName(W.month)}</h3>
+  <div class="tbl" style="border:0"><table class="g auto sal"><thead><tr><th>ФИО</th><th>Должность</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
+  ${D.rows.map((r) => `<tr class="${r.active ? '' : 'fired'}"><td><button class="link" data-act="eopen" data-id="${r.id}">${avatar(r)} ${esc(r.name)}</button>${r.active ? '' : ' <span class="bad" style="font-weight:400">уволен</span>'}</td>
+    <td>${esc(r.position || '')}</td><td class="r">${som(r.base)}</td><td class="r">${r.kpi ? som(r.kpi) : '—'}</td><td class="r">${r.fine ? `<span class="bad">${som(r.fine)}</span>` : '—'}</td>
+    <td class="r"><b>${som(r.accrued)}</b></td><td class="r">${r.advance ? som(r.advance) : '—'}</td><td class="r">${r.paid ? som(r.paid) : '—'}</td><td class="r"><b class="${r.rest < -0.5 ? 'bad' : r.rest > 0.5 ? '' : 'ok'}">${som(r.rest)}</b></td></tr>`).join('')
+    || `<tr><td colspan="9" class="empty">Сотрудников нет. Нажмите «+ Сотрудник».</td></tr>`}
+  </tbody>${D.rows.length ? `<tfoot><tr><td colspan="2"><b>Итого: ${D.rows.length} чел.</b></td><td class="r">${som(T.base)}</td><td class="r">${som(T.kpi)}</td><td class="r">${som(T.fine)}</td><td class="r"><b>${som(T.accrued)}</b></td><td class="r">${som(T.advance)}</td><td class="r">${som(T.paid)}</td><td class="r"><b>${som(T.rest)}</b></td></tr></tfoot>` : ''}</table></div>
+  <div class="totals noprint"><span>Суммы в сумах. Начислено = Оклад + KPI − Штраф. Остаток = Начислено − Аванс − Выплачено (за этот месяц, на следующий не переносится).</span></div>`;
+}
+function viewCard() {
+  const W = S.sal, C = W.card, e = C.emp, M = C.month;
+  const curFrom = C.salary[0] ? C.salary[0].from_month : '';
+  $('view').innerHTML = `<div class="bar noprint"><button class="btn" data-act="eback">← Назад к списку</button>
+    <label>Месяц: <input type="month" data-ch="smonth" value="${W.month}"></label><span style="flex:1"></span><button class="btn" data-act="rprint">Печать</button></div>
+  <div class="card">
+    <section class="cinfo">
+      <div class="photo">${e.has_photo ? `<img src="${photoUrl(e)}" alt="Фото: ${esc(e.name)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'нет фото'}))">` : '<span>нет фото</span>'}</div>
+      <div class="noprint" style="display:flex;gap:4px;justify-content:center;margin:4px 0 8px"><label class="btn">📷 ${e.has_photo ? 'Заменить' : 'Загрузить фото'}<input type="file" accept="image/*" data-ch="ephoto" hidden></label>${e.has_photo ? '<button class="btn" data-act="ephdel">Удалить</button>' : ''}</div>
+      <h2>${esc(e.name)}</h2>${e.active ? '' : '<div class="bad">Уволен</div>'}
+      <dl><dt>Должность</dt><dd>${esc(e.position || '—')}</dd><dt>Телефон</dt><dd>${esc(e.phone || '—')}</dd><dt>Принят</dt><dd>${e.hired ? esc(e.hired.split('-').reverse().join('.')) : '—'}</dd>
+      <dt>Оклад сейчас</dt><dd><b>${som(C.cur_salary)} сум</b></dd>${e.note ? `<dt>Примечание</dt><dd>${esc(e.note)}</dd>` : ''}</dl>
+      <div class="noprint" style="display:flex;gap:4px;margin-top:8px"><button class="btn" data-act="eedit">Изменить</button><button class="btn" data-act="efire">${e.active ? 'Уволить' : 'Вернуть на работу'}</button></div>
+      <h4>История оклада</h4><table class="g auto"><tbody>${C.salary.map((s, i) => `<tr><td>с ${monthName(s.from_month)}</td><td class="r">${som(s.amount)}</td><td class="c noprint">${C.salary.length > 1 ? `<button class="del" data-act="shdel" data-id="${s.id}" aria-label="Удалить">×</button>` : ''}</td></tr>`).join('')}</tbody></table>
+    </section>
+    <section class="cmonth">
+      <h3>${monthName(W.month)}</h3>
+      <div class="mgrid">
+        <span>Оклад</span><span><input inputmode="numeric" data-in="mf" data-f="base" value="${M.base_custom ? M.base : ''}" placeholder="${som(M.std)}" class="r"></span><span class="hint">${M.base_custom ? `по карточке ${som(M.std)} — изменено на этот месяц` : 'по карточке; можно изменить на этот месяц'}</span>
+        <span>KPI</span><span><input inputmode="numeric" data-in="mf" data-f="kpi" value="${M.kpi || ''}" placeholder="0" class="r"></span><span><input data-in="mf" data-f="kpi_note" value="${esc(M.kpi_note)}" placeholder="за что (необязательно)"></span>
+        <span>Штраф</span><span><input inputmode="numeric" data-in="mf" data-f="fine" value="${M.fine || ''}" placeholder="0" class="r"></span><span><input data-in="mf" data-f="fine_note" value="${esc(M.fine_note)}" placeholder="за что (необязательно)"></span>
+        <span></span><span><button class="btn pri" data-act="msave" style="width:100%">Сохранить</button></span><span></span>
+      </div>
+      <div class="msum"><div>Начислено<b>${som(M.accrued)}</b></div><div>Аванс<b>${som(M.advance)}</b></div><div>Выплачено<b>${som(M.paid)}</b></div><div>Остаток<b class="${M.rest < -0.5 ? 'bad' : M.rest > 0.5 ? '' : 'ok'}">${som(M.rest)}</b></div></div>
+      <div style="display:flex;gap:6px;align-items:center;margin:10px 0 4px" class="noprint"><b>Выплаты за ${monthName(W.month).toLowerCase()}</b><span style="flex:1"></span><button class="btn" data-act="padd" data-k="advance">+ Аванс</button><button class="btn" data-act="padd" data-k="salary" data-v="${Math.max(0, Math.round(M.rest))}">+ Зарплата</button></div>
+      <table class="g auto"><thead><tr><th>Дата</th><th>Тип</th><th class="r">Сумма</th><th>Комментарий</th><th class="noprint"></th></tr></thead><tbody>
+      ${C.pays.map((p) => `<tr><td>${esc(p.date.split('-').reverse().join('.'))}</td><td>${PAYK[p.kind]}</td><td class="r">${som(p.amount)}</td><td>${esc(p.note || '')}</td><td class="c noprint"><button class="btn ed" data-act="pedit2" data-id="${p.id}">✎</button> <button class="del" data-act="pdel2" data-id="${p.id}" aria-label="Удалить выплату">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Выплат за этот месяц нет</td></tr>'}
+      </tbody></table>
+      <h4>По месяцам</h4>
+      <table class="g auto"><thead><tr><th>Месяц</th><th class="r">Оклад</th><th class="r">KPI</th><th class="r">Штраф</th><th class="r">Начислено</th><th class="r">Аванс</th><th class="r">Выплачено</th><th class="r">Остаток</th></tr></thead><tbody>
+      ${C.history.map((h) => `<tr class="${h.month === W.month ? 'cur' : ''}"><td><button class="link" data-act="emonth" data-m="${h.month}">${monthName(h.month)}</button></td><td class="r">${som(h.base)}</td><td class="r">${h.kpi ? som(h.kpi) : '—'}</td><td class="r">${h.fine ? som(h.fine) : '—'}</td><td class="r"><b>${som(h.accrued)}</b></td><td class="r">${h.advance ? som(h.advance) : '—'}</td><td class="r">${h.paid ? som(h.paid) : '—'}</td><td class="r ${h.rest < -0.5 ? 'bad' : ''}">${som(h.rest)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Пока нет данных</td></tr>'}
+      </tbody></table>
+    </section>
+  </div>`;
+}
+function empModal(e) {
+  const isNew = !e; e = e || { name: '', position: '', phone: '', hired: '', note: '' };
+  const C = S.sal.card;
+  modal(`<h3>${isNew ? 'Новый сотрудник' : 'Сотрудник: ' + esc(e.name)}</h3>
+  <div class="row"><span>ФИО</span><input id="e_name" value="${esc(e.name)}"></div>
+  <div class="row"><span>Должность</span><input id="e_pos" value="${esc(e.position || '')}" list="e_poslist"><datalist id="e_poslist">${[...new Set(((S.sal.data && S.sal.data.rows) || []).map((r) => r.position).filter(Boolean))].map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
+  <div class="row"><span>Телефон</span><input id="e_phone" value="${esc(e.phone || '')}" placeholder="+998 90 123 45 67" inputmode="tel"></div>
+  <div class="row"><span>Дата приёма</span><input id="e_hired" type="date" value="${esc(e.hired || '')}"></div>
+  <div class="row"><span>Оклад, сум</span><input id="e_sal" inputmode="numeric" value="${isNew ? '' : (C ? C.cur_salary : '')}" placeholder="в месяц"></div>
+  ${isNew ? '' : `<div class="row"><span>Новый оклад действует с</span><input id="e_from" type="month" value="${S.sal.month}"></div><div style="color:#666;margin:-2px 0 6px">Если оклад изменился, прошлые месяцы считаются по старому окладу.</div>`}
+  <div class="row"><span>Примечание</span><input id="e_note" value="${esc(e.note || '')}"></div>
+  <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="esave">Сохранить</button></div>`);
+  setTimeout(() => $('e_name') && $('e_name').focus(), 0);
+}
+function payModal(p, kind, val) {
+  const isNew = !p; p = p || { kind, amount: val || '', date: today(), month: S.sal.month, note: '' };
+  modal(`<h3>${isNew ? (p.kind === 'advance' ? 'Аванс' : 'Зарплата') : 'Выплата'}: ${esc(S.sal.card.emp.name)}</h3>
+  <div class="row"><span>Тип</span><select id="p_kind">${Object.entries(PAYK).map(([k, v]) => `<option value="${k}"${p.kind === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div class="row"><span>Сумма, сум</span><input id="p_amount" inputmode="numeric" value="${esc(p.amount)}"></div>
+  <div class="row"><span>Дата выдачи</span><input id="p_date" type="date" value="${esc(p.date)}"></div>
+  <div class="row"><span>За месяц</span><input id="p_month" type="month" value="${esc(p.month)}"></div>
+  <div class="row"><span>Комментарий</span><input id="p_note" value="${esc(p.note || '')}"></div>
+  <div class="acts"><button class="btn" data-act="mclose">Отмена</button><button class="btn pri" data-act="psave" data-id="${p.id || ''}">Сохранить</button></div>`);
+  setTimeout(() => $('p_amount') && $('p_amount').select(), 0);
+}
+function shrinkImage(file) {
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => { const k = Math.min(1, 800 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = () => { URL.revokeObjectURL(url); bad(new Error('Не удалось открыть изображение. Сохраните фото как JPG или PNG и попробуйте снова.')); };
+    img.src = url;
+  });
+}
+function salCSV() {
+  const D = S.sal.data;
+  const rows = [['ФИО', 'Должность', 'Оклад', 'KPI', 'Штраф', 'Начислено', 'Аванс', 'Выплачено', 'Остаток'], ...D.rows.map((r) => [r.name, r.position || '', r.base, r.kpi, r.fine, r.accrued, r.advance, r.paid, r.rest].map((v) => typeof v === 'number' ? String(Math.round(v)) : v))];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `zarplata_${S.sal.month}.csv`; a.click();
+}
+
 /* ---------- sozlamalar ---------- */
 async function loadSet() {
   if (S.me.role !== 'admin') { S.set = {}; viewSet(); return; }
@@ -407,7 +520,7 @@ function userModal(id) {
 
 /* ============ yorliqlar ============ */
 function renderTabs() {
-  const T = [['nakl', 'НАКЛАДНЫЕ'], ['wait', `ОЖИДАЮТ ОТПРАВКИ${S.waitN ? ` <span class="cnt">${S.waitN}</span>` : ''}`], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ['set', '⚙ НАСТРОЙКИ']];
+  const T = [['nakl', 'НАКЛАДНЫЕ'], ['wait', `ОЖИДАЮТ ОТПРАВКИ${S.waitN ? ` <span class="cnt">${S.waitN}</span>` : ''}`], ['rep', 'ОТЧЕТЫ'], ['hist', 'ИСТОРИЯ ПОКУПОК'], ...(S.me && S.me.role === 'admin' ? [['sal', 'ЗАРПЛАТА']] : []), ['set', '⚙ НАСТРОЙКИ']];
   $('tabs').innerHTML = T.map(([k, n]) => `<button class="${S.view === k ? 'on' : ''}" data-act="tab" data-v="${k}">${n}</button>`).join('');
 }
 function renderAll() {
@@ -476,8 +589,43 @@ const ACT = {
   post: postNakl,
   rebal: () => { delete S.bal[S.client]; renderBalance(); loadBalance(true); },
   print: (el) => window.open('/print/' + el.dataset.id, '_blank'),
-  tab: (el) => { S.view = el.dataset.v; if (S.view === 'rep') S.rep.rows = null; if (S.view === 'set') S.set = null; if (S.view === 'wait') loadWait(); renderAll(); },
+  tab: (el) => { S.view = el.dataset.v; if (S.view === 'rep') S.rep.rows = null; if (S.view === 'set') S.set = null; if (S.view === 'wait') loadWait(); if (S.view === 'sal') { S.sal.data = null; S.sal.emp = null; } renderAll(); },
   wreload: () => loadWait(),
+  // ish haqi
+  enew: () => empModal(null),
+  eopen: (el) => { S.sal.emp = +el.dataset.id; S.sal.card = null; viewSal(); },
+  eback: () => { S.sal.emp = null; S.sal.card = null; S.sal.data = null; viewSal(); },
+  emonth: (el) => { S.sal.month = el.dataset.m; loadCard(); },
+  eedit: () => empModal(S.sal.card.emp),
+  esave: async () => {
+    const C = S.sal.card; const isNew = !S.sal.emp || !C || !$('e_from');
+    const b = { name: $('e_name').value, position: $('e_pos').value, phone: $('e_phone').value, hired: $('e_hired').value, note: $('e_note').value, salary: $('e_sal').value };
+    if (!isNew) b.salary_from = $('e_from').value;
+    try {
+      if (isNew) { const r = await api('POST', '/api/employees', b); modal(''); toast('Сотрудник добавлен'); S.sal.emp = r.id; S.sal.data = null; return loadCard(); }
+      await api('PUT', '/api/employees/' + S.sal.emp, b); modal(''); toast('Сохранено'); loadCard();
+    } catch (e) { toast(e.message, true); }
+  },
+  efire: async () => {
+    const e = S.sal.card.emp;
+    if (!confirm(e.active ? `Отметить «${e.name}» как уволенного? История выплат сохранится, в списке он будет скрыт.` : `Вернуть «${e.name}» на работу?`)) return;
+    try { await api('PUT', '/api/employees/' + e.id, { active: !e.active }); loadCard(); } catch (er) { toast(er.message, true); }
+  },
+  shdel: async (el) => { if (!confirm('Удалить эту запись оклада?')) return; try { await api('DELETE', '/api/salary-history/' + el.dataset.id); loadCard(); } catch (e) { toast(e.message, true); } },
+  msave: async () => {
+    const v = {}; document.querySelectorAll('[data-in=mf]').forEach((el) => { v[el.dataset.f] = el.value; });
+    for (const k of ['base', 'kpi', 'fine']) v[k] = v[k].trim() === '' ? (k === 'base' ? '' : 0) : num(v[k]);
+    try { await api('PUT', `/api/employees/${S.sal.emp}/month/${S.sal.month}`, v); toast('Сохранено'); loadCard(); } catch (e) { toast(e.message, true); }
+  },
+  padd: (el) => payModal(null, el.dataset.k, el.dataset.v && +el.dataset.v ? el.dataset.v : ''),
+  pedit2: (el) => payModal(S.sal.card.pays.find((p) => p.id === +el.dataset.id)),
+  psave: async (el) => {
+    const b = { kind: $('p_kind').value, amount: num($('p_amount').value), date: $('p_date').value, month: $('p_month').value, note: $('p_note').value };
+    try { el.dataset.id ? await api('PUT', '/api/pay/' + el.dataset.id, b) : await api('POST', `/api/employees/${S.sal.emp}/pay`, b); modal(''); toast(`${PAYK[b.kind]} ${som(b.amount)} сум записан`); loadCard(); } catch (e) { toast(e.message, true); }
+  },
+  pdel2: async (el) => { const p = S.sal.card.pays.find((x) => x.id === +el.dataset.id); if (!p || !confirm(`Удалить: ${PAYK[p.kind]} ${som(p.amount)} сум от ${p.date.split('-').reverse().join('.')}?`)) return; try { await api('DELETE', '/api/pay/' + p.id); loadCard(); } catch (e) { toast(e.message, true); } },
+  ephdel: async () => { if (!confirm('Удалить фото?')) return; try { await api('DELETE', `/api/employees/${S.sal.emp}/photo`); loadCard(); } catch (e) { toast(e.message, true); } },
+  scsv: () => salCSV(),
   eundo: () => { if (!confirm('Выйти без сохранения изменений? Накладная останется как была.')) return; delete S.drafts[S.client]; saveDrafts(); renderAll(); },
   pedit: (el) => {
     const n = S.wait.pending.find((x) => x.id === +el.dataset.id); if (!n) return;
@@ -585,6 +733,12 @@ document.addEventListener('change', async (e) => {
   else if (k === 'rday') { S.rep.day = el.value; loadRep(); }
   else if (k === 'rmonth') { S.rep.month = el.value; loadRep(); }
   else if (k === 'rman') { S.rep.manager = el.value; loadRep(); }
+  else if (k === 'smonth') { if (!el.value) return; S.sal.month = el.value; if (S.sal.emp) loadCard(); else { S.sal.data = null; loadSal(); } }
+  else if (k === 'sfired') { S.sal.fired = el.checked; S.sal.data = null; loadSal(); }
+  else if (k === 'ephoto') {
+    const f = el.files && el.files[0]; if (!f) return;
+    try { const data = await shrinkImage(f); await api('PUT', `/api/employees/${S.sal.emp}/photo`, { data }); toast('Фото сохранено'); loadCard(); } catch (er) { toast(er.message, true); }
+  }
 });
 $('refresh').onclick = () => { S.bal = {}; S.hist.for = null; loadData(true); };
 $('logout').onclick = async () => { await api('POST', '/api/logout'); location.href = '/login'; };
